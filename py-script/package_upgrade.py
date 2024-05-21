@@ -9,7 +9,8 @@ from git import Repo, GitCommandError, Actor
 GITHUB_TOKEN = sys.argv[1]
 GITHUB_USERNAME = 'github action'
 GITHUB_EMAIL = 'actions@github.com'
-REPOS = [
+REPOS = [    
+  'entrata/package-php-queue',
   'entrata/package-php-nacha',
   'entrata/package-php-x12'
   # Add more repositories here
