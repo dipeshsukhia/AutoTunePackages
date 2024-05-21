@@ -11,10 +11,10 @@ GITHUB_TOKEN = sys.argv[1]
 GITHUB_USERNAME = 'github action'
 GITHUB_EMAIL = 'actions@github.com'
 REPOS = [    
-#  'entrata/package-php-sap-api',
-   'entrata/package-php-queue',
-   'entrata/package-php-nacha',
-   'entrata/package-php-x12'
+  #'entrata/package-php-sap-api',
+   'entrata/package-php-queue'
+#   'entrata/package-php-nacha',
+#   'entrata/package-php-x12'
   # Add more repositories here
 ]
 BASE_DIR = './PackageUpgrade'
@@ -37,34 +37,40 @@ def check_outdated_composer_dependencies(repo_path):
     return run_command("composer outdated", cwd=repo_path)
 
 def update_composer_dependencies(repo_path):
-    return run_command("composer update -W", cwd=repo_path)
+    try:
+        run_command(['composer', 'update', '-W', '--with-all-dependencies'], cwd=repo_path)
+        print('All packages have been updated to their latest versions.')
+    except Exception as e:
+        print(f"Failed to update packages: {e}")
 
-def update_packages_to_latest(repo_path):
-    composer_file = os.path.join(repo_path, 'composer.json')
-    with open(composer_file, 'r') as file:
-        composer_data = json.load(file)
+def update_packages_to_latest(repo_path):        
+    try:
+        # Run 'composer outdated' command to get the outdated packages
+        outdated_output = run_command("composer outdated --format=json", cwd=repo_path)
+        # Parse the JSON output
+        outdated_packages = json.loads(outdated_output)
+        print(outdated_packages)
 
-    required_packages = composer_data.get('require', {})
-    required_dev_packages = composer_data.get('require-dev', {})
+        # Check if there are any outdated packages
+        if outdated_packages:
+            print("Outdated packages detected. Updating to the latest versions...")
 
-    for package in required_packages.keys():
-        print(f'Updating {package} to the latest version...')
-        try:
-            run_command(['composer', 'remove', package], cwd=repo_path)
-            run_command(['composer', 'require', '-W', package], cwd=repo_path)
-            print(f'{package} updated successfully.')
-        except Exception as e:
-            print(f"Failed to update {package}: {e}")
-
-    for package in required_dev_packages.keys():
-        print(f'Updating {package} (dev) to the latest version...')
-        try:
-            run_command(['composer', 'remove', package], cwd=repo_path)
-            run_command(['composer', 'require', '--dev', package], cwd=repo_path)
-            print(f'{package} (dev) updated successfully.')
-        except Exception as e:
-            print(f"Failed to update {package} (dev): {e}")
-
+            # Iterate over each outdated package
+            for package_name, package_info in outdated_packages.items():
+                
+                latest_version = package_info['latest']
+                
+                # Update the package to the latest version
+                try:
+                    run_command(f"composer require -W {package_name}:{latest_version}", cwd=repo_path)
+                    print(f"{package_name} updated to version {latest_version}")
+                except Exception as e:
+                    print(f"Failed to update {package_name} to version {latest_version}: {e}")
+        else:
+            print("No outdated packages found.")
+    except Exception as e:
+        print(f"Failed to check and update packages: {e}")
+        
     print('All packages have been updated to their latest versions.')
 
 def checkout_or_create_branch(repo, branch_name):
