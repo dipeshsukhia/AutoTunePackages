@@ -50,7 +50,7 @@ def update_packages_to_latest(repo_path):
         print(f'Updating {package} to the latest version...')
         try:
             run_command(['composer', 'remove', package], cwd=repo_path)
-            #run_command(['composer', 'require', package], cwd=repo_path)
+            run_command(['composer', 'require', package], cwd=repo_path)
             print(f'{package} updated successfully.')
         except Exception as e:
             print(f"Failed to update {package}: {e}")
@@ -59,7 +59,7 @@ def update_packages_to_latest(repo_path):
         print(f'Updating {package} (dev) to the latest version...')
         try:
             run_command(['composer', 'remove', package], cwd=repo_path)
-            #run_command(['composer', 'require', '--dev', package], cwd=repo_path)
+            run_command(['composer', 'require', '--dev', package], cwd=repo_path)
             print(f'{package} (dev) updated successfully.')
         except Exception as e:
             print(f"Failed to update {package} (dev): {e}")
@@ -76,9 +76,22 @@ def has_changes(repo):
     return bool(repo.git.status('--porcelain'))
 
 def commit_changes(repo, commit_message, author):
-    print('adding files in git')
-    repo.git.add(all=True)
-    repo.index.commit(commit_message, author=author)
+    if has_changes(repo):
+        print("Changes detected. Staging changes...")
+        try:
+            repo.git.add(all=True)
+            print("Changes staged successfully.")
+        except Exception as e:
+            print(f"Error staging changes: {e}")
+
+        print("Committing changes...")
+        try:
+            repo.index.commit(commit_message, author=author)
+            print("Changes committed successfully.")
+        except Exception as e:
+            print(f"Error committing changes: {e}")
+    else:
+        print("No changes to commit.")
 
 def push_branch(repo, branch_name):
     origin = repo.remote(name='origin')
@@ -129,7 +142,7 @@ def main():
             # Update packages to the latest versions
             print(f"Updating packages to the latest versions for {repo}...")
             update_packages_to_latest(repo_path)
-            print(update_output)   
+            print(update_output)            
 
             # # Check outdated dependencies
             # print(f"Checking outdated dependencies for {repo}...")
