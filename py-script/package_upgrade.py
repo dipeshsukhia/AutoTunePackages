@@ -144,10 +144,10 @@ def main():
             update_packages_to_latest(repo_path)
             print(update_output)            
 
-            # # Check outdated dependencies
-            # print(f"Checking outdated dependencies for {repo}...")
-            # outdated = check_outdated_composer_dependencies(repo_path)
-            # print(outdated)
+            # Check outdated dependencies
+            print(f"Checking outdated dependencies for {repo}...")
+            outdated = check_outdated_composer_dependencies(repo_path)
+            print(outdated)
 
             # Create an author signature
             author = Actor(GITHUB_USERNAME, GITHUB_EMAIL)
