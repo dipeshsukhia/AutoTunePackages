@@ -77,9 +77,9 @@ def update_packages_to_latest(repo_path):
                 # Update the package to the latest version
                 try:
                     if is_dev_dependency:
-                        run_command(f"composer require --dev {package_name}:{latest_version} -W", cwd=repo_path)
+                        run_command(f"composer require --dev {package_name}:^{latest_version} -W", cwd=repo_path)
                     else:
-                        run_command(f"composer require {package_name}:{latest_version} -W", cwd=repo_path)
+                        run_command(f"composer require {package_name}:^{latest_version} -W", cwd=repo_path)
                         PR_updates = PR_updates + "\n\n"+package_name+" updated to version "+latest_version
                     print(f"{package_name} updated to version {latest_version}")
                 except Exception as e:
