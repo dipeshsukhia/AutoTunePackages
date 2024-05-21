@@ -33,9 +33,6 @@ def run_command(command, cwd=None):
 def clone_repo(repo_url, path):
     return Repo.clone_from(repo_url, path)
 
-def check_outdated_composer_dependencies(repo_path):
-    return run_command("composer outdated --direct", cwd=repo_path)
-
 def update_composer_dependencies(repo_path):
     try:
         run_command(['composer', 'update', '-W', '--with-all-dependencies'], cwd=repo_path)
@@ -56,7 +53,8 @@ def is_dev_package(package_name, repo_path):
         print(f"Failed to determine if {package_name} is a dev package: {e}")
         return False
 
-def update_packages_to_latest(repo_path):        
+def update_packages_to_latest(repo_path):   
+    PR_updates = ''
     try:
         # Run 'composer outdated' command to get the outdated packages
         outdated_output = run_command("composer outdated --direct --format=json", cwd=repo_path)
@@ -82,13 +80,19 @@ def update_packages_to_latest(repo_path):
                         run_command(f"composer require --dev {package_name}:{latest_version} -W", cwd=repo_path)
                     else:
                         run_command(f"composer require {package_name}:{latest_version} -W", cwd=repo_path)
+                        PR_updates = PR_updates + "\n\n{package_name} updated to version {latest_version}"
                     print(f"{package_name} updated to version {latest_version}")
                 except Exception as e:
+                    PR_updates = PR_updates + "Failed to update {package_name} to version {latest_version}: {e}"
                     print(f"Failed to update {package_name} to version {latest_version}: {e}")
 
         else:
+            PR_updates = PR_updates + "No outdated packages found."
             print("No outdated packages found.")
+        return PR_updates
+    
     except Exception as e:
+        PR_updates = PR_updates + "Failed to check and update packages: {e}"
         print(f"Failed to check and update packages: {e}")
 
     print('All packages have been updated to their latest versions.')
@@ -163,13 +167,9 @@ def main():
 
             # Update packages to the latest versions
             print(f"Updating packages to the latest versions for {repo}...")
-            update_packages_to_latest(repo_path)
-            print(update_output)            
+            PR_updates = update_packages_to_latest(repo_path)
+            print(PR_updates)            
 
-            # Check outdated dependencies
-            print(f"Checking outdated dependencies for {repo}...")
-            outdated = check_outdated_composer_dependencies(repo_path)
-            print(outdated)
 
             if has_changes(repo):
                 # Commit changes
@@ -182,7 +182,7 @@ def main():
 
                 # Create pull request
                 pr_title = 'Auto Upgrade Composer Dependencies'
-                pr_body = f"This PR updates Composer dependencies:\n\n{outdated}\n\n{update_output}"
+                pr_body = f"This PR updates Composer dependencies:\n\n{PR_updates}\n\n{update_output}"
                 print(f"Creating pull request for {repo}...")
                 pr = create_pull_request(repo, branch_name, base_branch, pr_title, pr_body)
                 print(f"Pull request created: {pr['html_url']}")
