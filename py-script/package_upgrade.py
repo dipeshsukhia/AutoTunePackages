@@ -70,7 +70,7 @@ def create_pull_request(repo, branch_name, title, body):
 
 def main():
     for repo in REPOS:
-        repo_url = f"https://username:{GITHUB_TOKEN}@github.com/entrata/{repo}.git"
+        repo_url = f"https://username:{GITHUB_TOKEN}@github.com/{repo}.git"
         repo_path = os.path.join(BASE_DIR, repo.split('/')[-1])
         
         try:
