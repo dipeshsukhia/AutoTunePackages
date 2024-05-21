@@ -49,6 +49,7 @@ def update_packages_to_latest(repo_path):
     for package in required_packages.keys():
         print(f'Updating {package} to the latest version...')
         try:
+            run_command(['composer', 'remove', package], cwd=repo_path)
             run_command(['composer', 'require', package], cwd=repo_path)
             print(f'{package} updated successfully.')
         except Exception as e:
@@ -57,6 +58,7 @@ def update_packages_to_latest(repo_path):
     for package in required_dev_packages.keys():
         print(f'Updating {package} (dev) to the latest version...')
         try:
+            run_command(['composer', 'remove', package], cwd=repo_path)
             run_command(['composer', 'require', '--dev', package], cwd=repo_path)
             print(f'{package} (dev) updated successfully.')
         except Exception as e:
