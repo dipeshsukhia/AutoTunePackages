@@ -42,6 +42,9 @@ def checkout_or_create_branch(repo, branch_name):
     except GitCommandError:
         repo.git.checkout('-b', branch_name)
 
+def has_changes(repo):
+    return bool(repo.git.status('--porcelain'))
+
 def commit_changes(repo, commit_message, author):
     repo.git.add(all=True)
     repo.index.commit(commit_message, author=author)
@@ -100,20 +103,21 @@ def main():
             # Create an author signature
             author = Actor(GITHUB_USERNAME, GITHUB_EMAIL)
 
-            # Commit changes
-            print(f"Committing changes for {repo}...")
-            commit_changes(repo, 'chore: auto upgrade Composer dependencies', author)
+            if has_changes(repo):
+                # Commit changes
+                print(f"Committing changes for {repo}...")
+                commit_changes(repo, 'chore: auto upgrade Composer dependencies', author)
 
-            # Push branch
-            print(f"Pushing branch {branch_name} for {repo}...")
-            push_branch(repo, branch_name)
+                # Push branch
+                print(f"Pushing branch {branch_name} for {repo}...")
+                push_branch(repo, branch_name)
 
-            # Create pull request
-            pr_title = 'Auto Upgrade Composer Dependencies'
-            pr_body = f"This PR updates Composer dependencies:\n\n{outdated}\n\n{update_output}"
-            print(f"Creating pull request for {repo}...")
-            pr = create_pull_request(repo, branch_name, pr_title, pr_body)
-            print(f"Pull request created: {pr['html_url']}")
+                # Create pull request
+                pr_title = 'Auto Upgrade Composer Dependencies'
+                pr_body = f"This PR updates Composer dependencies:\n\n{outdated}\n\n{update_output}"
+                print(f"Creating pull request for {repo}...")
+                pr = create_pull_request(repo, branch_name, pr_title, pr_body)
+                print(f"Pull request created: {pr['html_url']}")
 
         except Exception as e:
             print(f"Error processing {repo}: {e}")
