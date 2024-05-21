@@ -42,7 +42,6 @@ def checkout_or_create_branch(repo, branch_name):
     except GitCommandError:
         repo.git.checkout('-b', branch_name)
 
-
 def commit_changes(repo, commit_message, author):
     repo.git.add(all=True)
     repo.index.commit(commit_message, author=author)
@@ -66,6 +65,8 @@ def create_pull_request(repo, branch_name, title, body):
         'base': 'main'
     }
     response = requests.post(url, json=data, headers=headers)
+    if response.status_code != 201:
+        print(f"Error creating pull request for {repo_name}: {response.text}")            
     response.raise_for_status()
     return response.json()
 
@@ -86,15 +87,15 @@ def main():
             print(f"Checking out or creating branch {branch_name} for {repo}...")
             checkout_or_create_branch(repo, branch_name)
 
+            # Update dependencies after checking out the branch
+            print(f"Updating dependencies for {repo}...")
+            update_output = update_composer_dependencies(repo_path)
+            print(update_output)
+
             # Check outdated dependencies
             print(f"Checking outdated dependencies for {repo}...")
             outdated = check_outdated_composer_dependencies(repo_path)
             print(outdated)
-
-            # Update dependencies
-            print(f"Updating dependencies for {repo}...")
-            update_output = update_composer_dependencies(repo_path)
-            print(update_output)
 
             # Create an author signature
             author = Actor(GITHUB_USERNAME, GITHUB_EMAIL)
