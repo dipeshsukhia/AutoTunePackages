@@ -75,23 +75,10 @@ def checkout_or_create_branch(repo, branch_name):
 def has_changes(repo):
     return bool(repo.git.status('--porcelain'))
 
-def commit_changes(repo, commit_message, author):
-    if has_changes(repo):
-        print("Changes detected. Staging changes...")
-        try:
-            repo.git.add(all=True)
-            print("Changes staged successfully.")
-        except Exception as e:
-            print(f"Error staging changes: {e}")
-
-        print("Committing changes...")
-        try:
-            repo.index.commit(commit_message, author=author)
-            print("Changes committed successfully.")
-        except Exception as e:
-            print(f"Error committing changes: {e}")
-    else:
-        print("No changes to commit.")
+def commit_changes(repo, commit_message):
+    author = Actor(GITHUB_USERNAME, GITHUB_EMAIL)
+    repo.git.add(all=True)
+    repo.index.commit(commit_message, author=author)
 
 def push_branch(repo, branch_name):
     origin = repo.remote(name='origin')
@@ -149,13 +136,10 @@ def main():
             outdated = check_outdated_composer_dependencies(repo_path)
             print(outdated)
 
-            # Create an author signature
-            author = Actor(GITHUB_USERNAME, GITHUB_EMAIL)
-
             #if has_changes(repo):                
             # Commit changes
             print(f"Committing changes for {repo}...")
-            commit_changes(repo, 'chore: auto upgrade Composer dependencies', author)
+            commit_changes(repo, 'chore: auto upgrade Composer dependencies')
 
             # Push branch
             print(f"Pushing branch {branch_name} for {repo}...")
