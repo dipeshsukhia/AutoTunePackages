@@ -1,0 +1,56 @@
+name: Package Upgrade
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 1 * * MON,FRI' # Run at 1 AM (01:00) on Mondays and Fridays
+
+jobs:
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v3
+      with:
+        path: PackageUpgrade
+  
+    - name: Setup python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.8'
+
+    - name: Install dependencies
+      run: python -m pip install --upgrade pip subprocess shutil requests GitPython
+
+    - name: Display version
+      run: python -c "import sys; print(sys.version)"
+      
+    - name: Set up PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: '8.1'  # Adjust to your PHP version
+        extensions: mbstring, intl, bcmath
+
+    - name: Get Composer Cache Directory
+      id: composer-cache
+      run: echo "::set-output name=dir::$(composer config cache-files-dir)"
+
+    - name: Cache Composer dependencies
+      uses: actions/cache@v2
+      with:
+        path: ${{ steps.composer-cache.outputs.dir }}
+        key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
+        restore-keys: ${{ runner.os }}-composer-
+
+    - name: Install Composer
+      run: |
+        php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');"
+        php composer-setup.php --install-dir=/usr/local/bin --filename=composer
+        php -r "unlink('composer-setup.php');"
+
+    - name: Run Python script
+      run: cd PackageUpgrade && python py-script/package_upgrade.yml ${{ secrets.PAT_USER_DS }}
+
+    - name: Remove Other Repository
+      run: | cd ./PackageUpgrade && rm -rf core
+      if: always()
