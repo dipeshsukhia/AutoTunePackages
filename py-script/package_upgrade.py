@@ -3,6 +3,7 @@ import sys
 import subprocess
 import shutil
 import requests
+import json
 from git import Repo, GitCommandError, Actor
 
 # Configuration
@@ -36,6 +37,29 @@ def check_outdated_composer_dependencies(repo_path):
 
 def update_composer_dependencies(repo_path):
     return run_command("composer update -W", cwd=repo_path)
+
+def update_packages_to_latest(composer_file='composer.json'):
+    # Read the composer.json file
+    with open(composer_file, 'r') as file:
+        composer_data = json.load(file)
+
+    # Get the list of required packages and required-dev packages
+    required_packages = composer_data.get('require', {})
+    required_dev_packages = composer_data.get('require-dev', {})
+
+    # Update each package in the require section to the latest version
+    for package in required_packages.keys():
+        print(f'Updating {package} to the latest version...')
+        subprocess.run(['composer', 'require', package], check=True)
+        print(f'{package} updated successfully.')
+
+    # Update each package in the require-dev section to the latest version
+    for package in required_dev_packages.keys():
+        print(f'Updating {package} (dev) to the latest version...')
+        subprocess.run(['composer', 'require', '--dev', package], check=True)
+        print(f'{package} (dev) updated successfully.')
+
+    print('All packages have been updated to their latest versions.')
 
 def checkout_or_create_branch(repo, branch_name):
     try:
@@ -95,6 +119,11 @@ def main():
             print(f"Updating dependencies for {repo}...")
             update_output = update_composer_dependencies(repo_path)
             print(update_output)
+
+            # Update dependencies after checking out the branch
+            print(f"Updating packages for {repo}...")
+            update_output = update_packages_to_latest("{repo_path}/composer.json")
+            print(update_output)            
 
             # Check outdated dependencies
             print(f"Checking outdated dependencies for {repo}...")
