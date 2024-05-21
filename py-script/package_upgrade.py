@@ -69,6 +69,7 @@ def update_packages_to_latest(repo_path):
             for package_info in outdated_packages['installed']:
                 print(package_info)
                 latest_version = package_info['latest']
+                old_version = package_info['version']
                 package_name = package_info['name']
                 
                 # Determine if the package is a dev dependency
@@ -80,10 +81,10 @@ def update_packages_to_latest(repo_path):
                         run_command(f"composer require --dev {package_name}:^{latest_version} -W", cwd=repo_path)
                     else:
                         run_command(f"composer require {package_name}:^{latest_version} -W", cwd=repo_path)
-                        PR_updates = PR_updates + "\n\n"+package_name+" updated to version "+latest_version
+                        PR_updates = PR_updates + "\n\n"+package_name+" updated from "+old_version+" to version "+latest_version
                     print(f"{package_name} updated to version {latest_version}")
                 except Exception as e:
-                    PR_updates = PR_updates + "\n\nFailed to update " + package_name + " to version " + latest_version + ":{e}"
+                    PR_updates = PR_updates + "\n\nFailed to update " + package_name + " from "+old_version+" to version " + latest_version + ":{e}"
                     print(f"Failed to update {package_name} to version {latest_version}: {e}")
 
         else:
