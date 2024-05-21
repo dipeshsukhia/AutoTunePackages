@@ -95,9 +95,12 @@ def main():
             update_output = update_composer_dependencies(repo_path)
             print(update_output)
 
+            # Create an author signature
+            author = Actor(GITHUB_USERNAME, GITHUB_EMAIL)
+
             # Commit changes
             print(f"Committing changes for {repo}...")
-            commit_changes(repo, 'chore: auto upgrade Composer dependencies',GITHUB_EMAIL)
+            commit_changes(repo, 'chore: auto upgrade Composer dependencies', author)
 
             # Push branch
             print(f"Pushing branch {branch_name} for {repo}...")
