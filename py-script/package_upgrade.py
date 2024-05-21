@@ -71,6 +71,7 @@ def has_changes(repo):
     return bool(repo.git.status('--porcelain'))
 
 def commit_changes(repo, commit_message, author):
+    print('adding files in git')
     repo.git.add(all=True)
     repo.index.commit(commit_message, author=author)
 
@@ -122,7 +123,7 @@ def main():
 
             # Update dependencies after checking out the branch
             print(f"Updating packages for {repo}...")
-            update_output = update_packages_to_latest(repo_path+"/composer.json")
+            update_output = update_packages_to_latest(os.path.join(repo_path, 'composer.json'))
             print(update_output)            
 
             # Check outdated dependencies
@@ -133,7 +134,7 @@ def main():
             # Create an author signature
             author = Actor(GITHUB_USERNAME, GITHUB_EMAIL)
 
-            if has_changes(repo):
+            if has_changes(repo):                
                 # Commit changes
                 print(f"Committing changes for {repo}...")
                 commit_changes(repo, 'chore: auto upgrade Composer dependencies', author)
