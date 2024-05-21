@@ -11,9 +11,10 @@ GITHUB_TOKEN = sys.argv[1]
 GITHUB_USERNAME = 'github action'
 GITHUB_EMAIL = 'actions@github.com'
 REPOS = [    
-  'entrata/package-php-queue',
-  'entrata/package-php-nacha',
-  'entrata/package-php-x12'
+#  'entrata/package-php-sap-api',
+   'entrata/package-php-queue',
+   'entrata/package-php-nacha',
+   'entrata/package-php-x12'
   # Add more repositories here
 ]
 BASE_DIR = './PackageUpgrade'
@@ -31,14 +32,6 @@ def run_command(command, cwd=None):
 
 def clone_repo(repo_url, path):
     return Repo.clone_from(repo_url, path)
-
-def get_default_branch(owner, repo_name):
-    url = f'https://api.github.com/repos/{owner}/{repo_name}'
-    headers = {'Authorization': f'token {GITHUB_TOKEN}'}
-    response = requests.get(url, headers=headers)
-    response.raise_for_status()
-    repo_data = response.json()
-    return repo_data['default_branch']
 
 def check_outdated_composer_dependencies(repo_path):
     return run_command("composer outdated", cwd=repo_path)
@@ -58,7 +51,7 @@ def update_packages_to_latest(repo_path):
         print(f'Updating {package} to the latest version...')
         try:
             run_command(['composer', 'remove', package], cwd=repo_path)
-            run_command(['composer', 'require', package], cwd=repo_path)
+            run_command(['composer', 'require', '-W', package], cwd=repo_path)
             print(f'{package} updated successfully.')
         except Exception as e:
             print(f"Failed to update {package}: {e}")
@@ -81,6 +74,12 @@ def checkout_or_create_branch(repo, branch_name):
         repo.git.checkout('-b', branch_name)
 
 def has_changes(repo):
+     # Get the status
+    status = repo.git.status()
+
+    # Print the status
+    print("Git Status:")
+    print(status)
     return bool(repo.git.status('--porcelain'))
 
 def commit_changes(repo, commit_message):
@@ -92,7 +91,7 @@ def push_branch(repo, branch_name):
     origin = repo.remote(name='origin')
     origin.push(branch_name)
 
-def create_pull_request(repo, branch_name, title, body):
+def create_pull_request(repo, branch_name, base_branch, title, body):
     owner, repo_name = repo.remotes.origin.url.split('/')[-2:]
     repo_name = repo_name.replace('.git', '')
     url = f"https://api.github.com/repos/{owner}/{repo_name}/pulls"
@@ -104,7 +103,7 @@ def create_pull_request(repo, branch_name, title, body):
         'title': title,
         'body': body,
         'head': branch_name,
-        'base': get_default_branch(owner, repo_name)
+        'base': base_branch
     }
     response = requests.post(url, json=data, headers=headers)
     if response.status_code != 201:
@@ -123,6 +122,7 @@ def main():
             repo = clone_repo(repo_url, repo_path)
             repo.config_writer().set_value("user", "name", GITHUB_USERNAME).release()
             repo.config_writer().set_value("user", "email", GITHUB_EMAIL).release()
+            base_branch = repo.active_branch.name
 
             # Check if the branch exists and check it out or create a new one
             branch_name = 'upgrade_packages'
@@ -144,21 +144,21 @@ def main():
             outdated = check_outdated_composer_dependencies(repo_path)
             print(outdated)
 
-            #if has_changes(repo):                
-            # Commit changes
-            print(f"Committing changes for {repo}...")
-            commit_changes(repo, 'chore: auto upgrade Composer dependencies')
+            if has_changes(repo):
+                # Commit changes
+                print(f"Committing changes for {repo}...")
+                commit_changes(repo, 'chore: auto upgrade Composer dependencies')
 
-            # Push branch
-            print(f"Pushing branch {branch_name} for {repo}...")
-            push_branch(repo, branch_name)
+                # Push branch
+                print(f"Pushing branch {branch_name} for {repo}...")
+                push_branch(repo, branch_name)
 
-            # Create pull request
-            pr_title = 'Auto Upgrade Composer Dependencies'
-            pr_body = f"This PR updates Composer dependencies:\n\n{outdated}\n\n{update_output}"
-            print(f"Creating pull request for {repo}...")
-            pr = create_pull_request(repo, branch_name, pr_title, pr_body)
-            print(f"Pull request created: {pr['html_url']}")
+                # Create pull request
+                pr_title = 'Auto Upgrade Composer Dependencies'
+                pr_body = f"This PR updates Composer dependencies:\n\n{outdated}\n\n{update_output}"
+                print(f"Creating pull request for {repo}...")
+                pr = create_pull_request(repo, branch_name, base_branch, pr_title, pr_body)
+                print(f"Pull request created: {pr['html_url']}")
 
         except Exception as e:
             print(f"Error processing {repo}: {e}")
