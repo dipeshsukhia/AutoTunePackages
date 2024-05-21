@@ -13,18 +13,18 @@ jobs:
     - uses: actions/checkout@v3
       with:
         path: PackageUpgrade
-  
+
     - name: Setup python
       uses: actions/setup-python@v4
       with:
         python-version: '3.8'
 
     - name: Install dependencies
-      run: python -m pip install --upgrade pip subprocess shutil requests GitPython
+      run: python -m pip install --upgrade pip requests GitPython
 
     - name: Display version
       run: python -c "import sys; print(sys.version)"
-      
+
     - name: Set up PHP
       uses: shivammathur/setup-php@v2
       with:
@@ -49,8 +49,4 @@ jobs:
         php -r "unlink('composer-setup.php');"
 
     - name: Run Python script
-      run: cd PackageUpgrade && python py-script/package_upgrade.yml ${{ secrets.PAT_USER_DS }}
-
-    - name: Remove Other Repository
-      run: | cd ./PackageUpgrade && rm -rf core
-      if: always()
+      run: cd PackageUpgrade && python py-script/package_upgrade.py ${{ secrets.PAT_USER_DS }}
