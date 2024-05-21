@@ -34,43 +34,44 @@ def clone_repo(repo_url, path):
     return Repo.clone_from(repo_url, path)
 
 def check_outdated_composer_dependencies(repo_path):
-    return run_command("composer outdated", cwd=repo_path)
+    return run_command("composer outdated --direct", cwd=repo_path)
 
 def update_composer_dependencies(repo_path):
     try:
         run_command(['composer', 'update', '-W', '--with-all-dependencies'], cwd=repo_path)
-        print('All packages have been updated to their latest versions.')
+        print('All packages have been updated with their dependencies.')
     except Exception as e:
         print(f"Failed to update packages: {e}")
 
 def update_packages_to_latest(repo_path):        
     try:
         # Run 'composer outdated' command to get the outdated packages
-        outdated_output = run_command("composer outdated --format=json", cwd=repo_path)
+        outdated_output = run_command("composer outdated --direct --format=json", cwd=repo_path)
         # Parse the JSON output
-        outdated_packages = json.loads(outdated_output)
-        print(outdated_packages)
+        outdated_packages = json.loads(outdated_output)        
 
         # Check if there are any outdated packages
-        if outdated_packages:
+        if 'installed' in outdated_packages and outdated_packages['installed']:
             print("Outdated packages detected. Updating to the latest versions...")
 
             # Iterate over each outdated package
-            for package_name, package_info in outdated_packages.items():
-                
+            for package_info in outdated_packages['installed']:
+                print(package_info)
                 latest_version = package_info['latest']
+                package_name = package_info['name']
                 
                 # Update the package to the latest version
                 try:
-                    run_command(f"composer require -W {package_name}:{latest_version}", cwd=repo_path)
+                    run_command(f"composer require {package_name}:{latest_version} -W", cwd=repo_path)
                     print(f"{package_name} updated to version {latest_version}")
                 except Exception as e:
                     print(f"Failed to update {package_name} to version {latest_version}: {e}")
+
         else:
             print("No outdated packages found.")
     except Exception as e:
         print(f"Failed to check and update packages: {e}")
-        
+
     print('All packages have been updated to their latest versions.')
 
 def checkout_or_create_branch(repo, branch_name):
@@ -129,6 +130,7 @@ def main():
             repo.config_writer().set_value("user", "name", GITHUB_USERNAME).release()
             repo.config_writer().set_value("user", "email", GITHUB_EMAIL).release()
             base_branch = repo.active_branch.name
+            run_command("composer install", cwd=repo_path)
 
             # Check if the branch exists and check it out or create a new one
             branch_name = 'upgrade_packages'
