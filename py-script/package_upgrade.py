@@ -8,8 +8,8 @@ from git import Repo, GitCommandError, Actor
 
 # Configuration
 GITHUB_TOKEN = sys.argv[1]
-GITHUB_USERNAME = 'github action'
-GITHUB_EMAIL = 'actions@github.com'
+GITHUB_USERNAME = 'entrata action'
+GITHUB_EMAIL = 'actions@entrata.com'
 REPOS = [    
   #'entrata/package-php-sap-api',
    'entrata/package-php-queue'
