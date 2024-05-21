@@ -38,26 +38,29 @@ def check_outdated_composer_dependencies(repo_path):
 def update_composer_dependencies(repo_path):
     return run_command("composer update -W", cwd=repo_path)
 
-def update_packages_to_latest(composer_file='composer.json'):
-    # Read the composer.json file
+def update_packages_to_latest(repo_path):
+    composer_file = os.path.join(repo_path, 'composer.json')
     with open(composer_file, 'r') as file:
         composer_data = json.load(file)
 
-    # Get the list of required packages and required-dev packages
     required_packages = composer_data.get('require', {})
     required_dev_packages = composer_data.get('require-dev', {})
 
-    # Update each package in the require section to the latest version
     for package in required_packages.keys():
         print(f'Updating {package} to the latest version...')
-        subprocess.run(['composer', 'require', package], check=True)
-        print(f'{package} updated successfully.')
+        try:
+            run_command(['composer', 'require', package], cwd=repo_path)
+            print(f'{package} updated successfully.')
+        except Exception as e:
+            print(f"Failed to update {package}: {e}")
 
-    # Update each package in the require-dev section to the latest version
     for package in required_dev_packages.keys():
         print(f'Updating {package} (dev) to the latest version...')
-        subprocess.run(['composer', 'require', '--dev', package], check=True)
-        print(f'{package} (dev) updated successfully.')
+        try:
+            run_command(['composer', 'require', '--dev', package], cwd=repo_path)
+            print(f'{package} (dev) updated successfully.')
+        except Exception as e:
+            print(f"Failed to update {package} (dev): {e}")
 
     print('All packages have been updated to their latest versions.')
 
@@ -121,9 +124,9 @@ def main():
             update_output = update_composer_dependencies(repo_path)
             print(update_output)
 
-            # Update dependencies after checking out the branch
-            print(f"Updating packages for {repo}...")
-            update_output = update_packages_to_latest(os.path.join(repo_path, 'composer.json'))
+            # Update packages to the latest versions
+            print(f"Updating packages to the latest versions for {repo}...")
+            update_packages_to_latest(repo_path)
             print(update_output)            
 
             # Check outdated dependencies
