@@ -10,8 +10,8 @@ GITHUB_TOKEN = sys.argv[1]
 GITHUB_USERNAME = 'github action'
 GITHUB_EMAIL = 'actions@github.com'
 REPOS = [
-  'entrata/package-php-util-exception',
-  'entrata/package-php-util-helpers'
+  'entrata/package-php-nacha',
+  'entrata/package-php-x12'
   # Add more repositories here
 ]
 BASE_DIR = './PackageUpgrade'
@@ -41,6 +41,7 @@ def checkout_or_create_branch(repo, branch_name):
         repo.git.checkout(branch_name)
     except GitCommandError:
         repo.git.checkout('-b', branch_name)
+
 
 def commit_changes(repo, commit_message, author):
     repo.git.add(all=True)
