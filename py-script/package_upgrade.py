@@ -38,7 +38,7 @@ def check_outdated_composer_dependencies(repo_path):
 def update_composer_dependencies(repo_path):
     return run_command("composer update -W", cwd=repo_path)
 
-def update_packages_to_latest(repo_path):
+def update_packages_to_latest(repo_path,repo):
     composer_file = os.path.join(repo_path, 'composer.json')
     with open(composer_file, 'r') as file:
         composer_data = json.load(file)
@@ -63,6 +63,8 @@ def update_packages_to_latest(repo_path):
             print(f'{package} (dev) updated successfully.')
         except Exception as e:
             print(f"Failed to update {package} (dev): {e}")
+    
+    repo.git.add(all=True)
 
     print('All packages have been updated to their latest versions.')
 
@@ -128,7 +130,7 @@ def main():
 
             # Update packages to the latest versions
             print(f"Updating packages to the latest versions for {repo}...")
-            update_packages_to_latest(repo_path)
+            update_packages_to_latest(repo_path,repo)
             print(update_output)            
 
             # Check outdated dependencies
