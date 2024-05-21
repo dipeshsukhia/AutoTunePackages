@@ -32,6 +32,14 @@ def run_command(command, cwd=None):
 def clone_repo(repo_url, path):
     return Repo.clone_from(repo_url, path)
 
+def get_default_branch(owner, repo_name):
+    url = f'https://api.github.com/repos/{owner}/{repo_name}'
+    headers = {'Authorization': f'token {GITHUB_TOKEN}'}
+    response = requests.get(url, headers=headers)
+    response.raise_for_status()
+    repo_data = response.json()
+    return repo_data['default_branch']
+
 def check_outdated_composer_dependencies(repo_path):
     return run_command("composer outdated", cwd=repo_path)
 
@@ -96,7 +104,7 @@ def create_pull_request(repo, branch_name, title, body):
         'title': title,
         'body': body,
         'head': branch_name,
-        'base': 'master'
+        'base': get_default_branch(owner, repo_name)
     }
     response = requests.post(url, json=data, headers=headers)
     if response.status_code != 201:
