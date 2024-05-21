@@ -122,7 +122,7 @@ def main():
 
             # Update dependencies after checking out the branch
             print(f"Updating packages for {repo}...")
-            update_output = update_packages_to_latest("composer.json")
+            update_output = update_packages_to_latest(repo_path+"/composer.json")
             print(update_output)            
 
             # Check outdated dependencies
