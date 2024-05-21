@@ -3,7 +3,7 @@ import sys
 import subprocess
 import shutil
 import requests
-from git import Repo, GitCommandError
+from git import Repo, GitCommandError, Actor
 
 # Configuration
 GITHUB_TOKEN = sys.argv[1]
