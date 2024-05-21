@@ -34,7 +34,7 @@ def clone_repo(repo_url, path):
     return Repo.clone_from(repo_url, path)
 
 def check_outdated_composer_dependencies(repo_path):
-    return run_command("composer outdated --direct", cwd=repo_path)
+    return run_command("composer outdated", cwd=repo_path)
 
 def update_composer_dependencies(repo_path):
     try:
@@ -46,7 +46,7 @@ def update_composer_dependencies(repo_path):
 def update_packages_to_latest(repo_path):        
     try:
         # Run 'composer outdated' command to get the outdated packages
-        outdated_output = run_command("composer outdated --direct --format=json", cwd=repo_path)
+        outdated_output = run_command("composer outdated --format=json", cwd=repo_path)
         # Parse the JSON output
         outdated_packages = json.loads(outdated_output)        
 
