@@ -6,7 +6,7 @@ import requests
 from git import Repo, GitCommandError
 
 # Configuration
-GITHUB_TOKEN = sys.argv[0]
+GITHUB_TOKEN = sys.argv[1]
 GITHUB_USERNAME = 'github action'
 GITHUB_EMAIL = 'actions@github.com'
 REPOS = [
