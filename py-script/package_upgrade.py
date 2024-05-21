@@ -34,7 +34,7 @@ def clone_repo(repo_url, path):
     return Repo.clone_from(repo_url, path)
 
 def check_outdated_composer_dependencies(repo_path):
-    return run_command("composer outdated", cwd=repo_path)
+    return run_command("composer outdated --direct", cwd=repo_path)
 
 def update_composer_dependencies(repo_path):
     try:
@@ -43,10 +43,23 @@ def update_composer_dependencies(repo_path):
     except Exception as e:
         print(f"Failed to update packages: {e}")
 
+def is_dev_package(package_name, repo_path):
+    try:
+        # Get the composer.json content
+        composer_json_path = f"{repo_path}/composer.json"
+        with open(composer_json_path, 'r') as file:
+            composer_data = json.load(file)
+        
+        # Check if the package exists in require-dev
+        return package_name in composer_data.get('require-dev', {})
+    except Exception as e:
+        print(f"Failed to determine if {package_name} is a dev package: {e}")
+        return False
+
 def update_packages_to_latest(repo_path):        
     try:
         # Run 'composer outdated' command to get the outdated packages
-        outdated_output = run_command("composer outdated --format=json", cwd=repo_path)
+        outdated_output = run_command("composer outdated --direct --format=json", cwd=repo_path)
         # Parse the JSON output
         outdated_packages = json.loads(outdated_output)        
 
@@ -60,9 +73,15 @@ def update_packages_to_latest(repo_path):
                 latest_version = package_info['latest']
                 package_name = package_info['name']
                 
+                # Determine if the package is a dev dependency
+                is_dev_dependency = is_dev_package(package_name, repo_path)
+
                 # Update the package to the latest version
                 try:
-                    run_command(f"composer require {package_name}:{latest_version} -W", cwd=repo_path)
+                    if is_dev_dependency:
+                        run_command(f"composer require --dev {package_name}:{latest_version} -W", cwd=repo_path)
+                    else:
+                        run_command(f"composer require {package_name}:{latest_version} -W", cwd=repo_path)
                     print(f"{package_name} updated to version {latest_version}")
                 except Exception as e:
                     print(f"Failed to update {package_name} to version {latest_version}: {e}")
