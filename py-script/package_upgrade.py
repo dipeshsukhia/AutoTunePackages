@@ -42,9 +42,9 @@ def checkout_or_create_branch(repo, branch_name):
     except GitCommandError:
         repo.git.checkout('-b', branch_name)
 
-def commit_changes(repo, commit_message):
+def commit_changes(repo, commit_message, author):
     repo.git.add(all=True)
-    repo.index.commit(commit_message, author=repo.default_signature)
+    repo.index.commit(commit_message, author=author)
 
 def push_branch(repo, branch_name):
     origin = repo.remote(name='origin')
@@ -97,7 +97,7 @@ def main():
 
             # Commit changes
             print(f"Committing changes for {repo}...")
-            commit_changes(repo, 'chore: auto upgrade Composer dependencies')
+            commit_changes(repo, 'chore: auto upgrade Composer dependencies',GITHUB_EMAIL)
 
             # Push branch
             print(f"Pushing branch {branch_name} for {repo}...")
