@@ -96,7 +96,7 @@ def create_pull_request(repo, branch_name, title, body):
         'title': title,
         'body': body,
         'head': branch_name,
-        'base': 'main'
+        'base': 'master'
     }
     response = requests.post(url, json=data, headers=headers)
     if response.status_code != 201:
