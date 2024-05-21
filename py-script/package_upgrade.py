@@ -38,7 +38,7 @@ def check_outdated_composer_dependencies(repo_path):
 def update_composer_dependencies(repo_path):
     return run_command("composer update -W", cwd=repo_path)
 
-def update_packages_to_latest(repo_path,repo):
+def update_packages_to_latest(repo_path):
     composer_file = os.path.join(repo_path, 'composer.json')
     with open(composer_file, 'r') as file:
         composer_data = json.load(file)
@@ -50,7 +50,7 @@ def update_packages_to_latest(repo_path,repo):
         print(f'Updating {package} to the latest version...')
         try:
             run_command(['composer', 'remove', package], cwd=repo_path)
-            run_command(['composer', 'require', package], cwd=repo_path)
+            #run_command(['composer', 'require', package], cwd=repo_path)
             print(f'{package} updated successfully.')
         except Exception as e:
             print(f"Failed to update {package}: {e}")
@@ -59,12 +59,10 @@ def update_packages_to_latest(repo_path,repo):
         print(f'Updating {package} (dev) to the latest version...')
         try:
             run_command(['composer', 'remove', package], cwd=repo_path)
-            run_command(['composer', 'require', '--dev', package], cwd=repo_path)
+            #run_command(['composer', 'require', '--dev', package], cwd=repo_path)
             print(f'{package} (dev) updated successfully.')
         except Exception as e:
             print(f"Failed to update {package} (dev): {e}")
-    
-    repo.git.add(all=True)
 
     print('All packages have been updated to their latest versions.')
 
@@ -130,13 +128,13 @@ def main():
 
             # Update packages to the latest versions
             print(f"Updating packages to the latest versions for {repo}...")
-            update_packages_to_latest(repo_path,repo)
-            print(update_output)            
+            update_packages_to_latest(repo_path)
+            print(update_output)   
 
-            # Check outdated dependencies
-            print(f"Checking outdated dependencies for {repo}...")
-            outdated = check_outdated_composer_dependencies(repo_path)
-            print(outdated)
+            # # Check outdated dependencies
+            # print(f"Checking outdated dependencies for {repo}...")
+            # outdated = check_outdated_composer_dependencies(repo_path)
+            # print(outdated)
 
             # Create an author signature
             author = Actor(GITHUB_USERNAME, GITHUB_EMAIL)
