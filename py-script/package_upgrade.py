@@ -4,6 +4,7 @@ import subprocess
 import shutil
 import requests
 import json
+import re
 from git import Repo, GitCommandError, Actor
 
 # Configuration
@@ -33,13 +34,6 @@ def run_command(command, cwd=None):
 def clone_repo(repo_url, path):
     return Repo.clone_from(repo_url, path)
 
-def update_composer_dependencies(repo_path):
-    try:
-        run_command(['composer', 'update', '-W', '--with-all-dependencies'], cwd=repo_path)
-        print('All packages have been updated with their dependencies.')
-    except Exception as e:
-        print(f"Failed to update packages: {e}")
-
 def is_dev_package(package_name, repo_path):
     try:
         # Get the composer.json content
@@ -52,6 +46,44 @@ def is_dev_package(package_name, repo_path):
     except Exception as e:
         print(f"Failed to determine if {package_name} is a dev package: {e}")
         return False
+    
+def get_php_version():
+    try:
+        # Run the 'php -v' command to get the PHP version
+        result = subprocess.run(['php', '-v'], capture_output=True, text=True, check=True)
+
+        # Extract the PHP version using a regular expression
+        version_output = result.stdout
+        match = re.search(r'PHP\s+(\d+\.\d+\.\d+)', version_output)
+        if match:
+            php_version = match.group(1)
+            return php_version
+        else:
+            raise Exception("PHP version not found in output")
+    except subprocess.CalledProcessError as e:
+        print(f"Command failed: {e}")
+        raise
+
+def upgrade_php_version_in_composer(repo_path, new_php_version):    
+    try:
+        composer_file = os.path.join(repo_path, 'composer.json')
+
+        # Load the composer.json file
+        with open(composer_file, 'r') as file:
+            composer_data = json.load(file)
+
+        # Update the PHP version requirement
+        if 'require' in composer_data and 'php' in composer_data['require']:
+            composer_data['require']['php'] = f">={new_php_version}"
+
+        # Save the updated composer.json file
+        with open(composer_file, 'w') as file:
+            json.dump(composer_data, file, indent=4)
+
+        # Run composer update to apply the changes
+        run_command(['composer', 'update', '-W', '--with-all-dependencies'], cwd=repo_path)
+    except Exception as e:
+        print(f"Failed to update packages: {e}")
 
 def update_packages_to_latest(repo_path):   
     PR_updates = ''
@@ -59,12 +91,14 @@ def update_packages_to_latest(repo_path):
         # Run 'composer outdated' command to get the outdated packages
         outdated_output = run_command("composer outdated --direct --format=json", cwd=repo_path)
         # Parse the JSON output
-        outdated_packages = json.loads(outdated_output)        
+        outdated_packages = json.loads(outdated_output)
 
         # Check if there are any outdated packages
         if 'installed' in outdated_packages and outdated_packages['installed']:
             print("Outdated packages detected. Updating to the latest versions...")
 
+            php_version = get_php_version()
+            upgrade_php_version_in_composer(repo_path, php_version)
             # Iterate over each outdated package
             for package_info in outdated_packages['installed']:
                 print(package_info)
@@ -161,11 +195,6 @@ def main():
             print(f"Checking out or creating branch {branch_name} for {repo}...")
             checkout_or_create_branch(repo, branch_name)
 
-            # Update dependencies after checking out the branch
-            print(f"Updating dependencies for {repo}...")
-            update_output = update_composer_dependencies(repo_path)
-            print(update_output)
-
             # Update packages to the latest versions
             print(f"Updating packages to the latest versions for {repo}...")
             PR_updates = update_packages_to_latest(repo_path)
@@ -183,7 +212,7 @@ def main():
 
                 # Create pull request
                 pr_title = 'Auto Upgrade Composer Dependencies'
-                pr_body = f"This PR updates Composer dependencies:\n\n{PR_updates}\n\n{update_output}"
+                pr_body = f"This PR updates Composer dependencies:\n\n{PR_updates}"
                 print(f"Creating pull request for {repo}...")
                 pr = create_pull_request(repo, branch_name, base_branch, pr_title, pr_body)
                 print(f"Pull request created: {pr['html_url']}")
