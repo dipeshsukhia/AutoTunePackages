@@ -47,6 +47,15 @@ def is_dev_package(package_name, repo_path):
         print(f"Failed to determine if {package_name} is a dev package: {e}")
         return False
     
+def get_major_minor_version(version):
+    # Split the version string by '.'
+    parts = version.split('.')
+    
+    # Join the first two parts to get the major.minor version
+    major_minor = '.'.join(parts[:2])
+    
+    return major_minor
+
 def get_php_version():
     try:
         # Run the 'php -v' command to get the PHP version
@@ -64,8 +73,9 @@ def get_php_version():
         print(f"Command failed: {e}")
         raise
 
-def upgrade_php_version_in_composer(repo_path, new_php_version):    
+def upgrade_php_version_in_composer(repo_path):    
     try:
+        php_version = get_major_minor_version(get_php_version())
         composer_file = os.path.join(repo_path, 'composer.json')
 
         # Load the composer.json file
@@ -74,7 +84,7 @@ def upgrade_php_version_in_composer(repo_path, new_php_version):
 
         # Update the PHP version requirement
         if 'require' in composer_data and 'php' in composer_data['require']:
-            composer_data['require']['php'] = f">={new_php_version}"
+            composer_data['require']['php'] = f">={php_version}"
 
         # Save the updated composer.json file
         with open(composer_file, 'w') as file:
@@ -96,13 +106,13 @@ def update_packages_to_latest(repo_path,PR_updates):
         if 'installed' in outdated_packages and outdated_packages['installed']:
             print("Outdated packages detected. Updating to the latest versions...")
 
-            php_version = get_php_version()
-            upgrade_php_version_in_composer(repo_path, php_version)
+            
+            upgrade_php_version_in_composer(repo_path)
             # Iterate over each outdated package
             for package_info in outdated_packages['installed']:
                 print(package_info)
-                latest_version = package_info['latest']
-                old_version = package_info['version']
+                latest_version = get_major_minor_version(package_info['latest'])
+                old_version = get_major_minor_version(package_info['version'])
                 package_name = package_info['name']
                 
                 # Determine if the package is a dev dependency
