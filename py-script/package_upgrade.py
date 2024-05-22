@@ -73,6 +73,38 @@ def get_php_version():
         print(f"Command failed: {e}")
         raise
 
+def checkout_or_create_branch(repo, branch_name):
+    try:
+        repo.git.checkout(branch_name)
+    except GitCommandError:
+        repo.git.checkout('-b', branch_name)
+
+def update_packages_dependencies(repo_path):    
+    composer_file = os.path.join(repo_path, 'composer.json')
+    with open(composer_file, 'r') as file:
+        composer_data = json.load(file)
+
+    required_packages = composer_data.get('require', {})
+    required_dev_packages = composer_data.get('require-dev', {})
+    
+    for package_name in required_packages.keys():
+        print(f'Updating {package_name} to the latest version...')
+        try:
+            run_command(f"composer require {package_name}", cwd=repo_path)
+            print(f'{package_name} updated successfully.')
+        except Exception as e:
+            print(f"Failed to update {package_name}: {e}")
+    
+    for package_name in required_dev_packages.keys():
+        print(f'Updating {package_name} (dev) to the latest version...')
+        try:            
+            run_command(f"composer require --dev {package_name}", cwd=repo_path)
+            print(f'{package_name} (dev) updated successfully.')
+        except Exception as e:
+            print(f"Failed to update {package_name} (dev): {e}")
+
+    print('All packages have been updated to their latest minor version versions.')    
+
 def upgrade_php_version_in_composer(repo_path):    
     try:
         php_version = get_major_minor_version(get_php_version())
@@ -95,7 +127,7 @@ def upgrade_php_version_in_composer(repo_path):
     except Exception as e:
         print(f"Failed to update packages: {e}")
 
-def update_packages_to_latest(repo_path,PR_updates):    
+def update_packages_to_latest_mejor(repo_path,PR_updates):
     try:
         # Run 'composer outdated' command to get the outdated packages
         outdated_output = run_command("composer outdated --direct --format=json", cwd=repo_path)
@@ -105,9 +137,6 @@ def update_packages_to_latest(repo_path,PR_updates):
         # Check if there are any outdated packages
         if 'installed' in outdated_packages and outdated_packages['installed']:
             print("Outdated packages detected. Updating to the latest versions...")
-
-            
-            upgrade_php_version_in_composer(repo_path)
             # Iterate over each outdated package
             for package_info in outdated_packages['installed']:
                 print(package_info)
@@ -140,6 +169,13 @@ def update_packages_to_latest(repo_path,PR_updates):
         print(f"Failed to check and update packages: {e}")
 
     print('All packages have been updated to their latest versions.')
+
+def update_packages_to_latest(repo_path,PR_updates):    
+    upgrade_php_version_in_composer(repo_path)
+    update_packages_dependencies(repo_path)
+    PR_updates = update_packages_to_latest_mejor(repo_path,PR_updates)    
+    return PR_updates
+
 
 def checkout_or_create_branch(repo, branch_name):
     try:
