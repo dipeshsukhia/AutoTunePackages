@@ -85,8 +85,7 @@ def upgrade_php_version_in_composer(repo_path, new_php_version):
     except Exception as e:
         print(f"Failed to update packages: {e}")
 
-def update_packages_to_latest(repo_path):   
-    PR_updates = ''
+def update_packages_to_latest(repo_path,PR_updates):    
     try:
         # Run 'composer outdated' command to get the outdated packages
         outdated_output = run_command("composer outdated --direct --format=json", cwd=repo_path)
@@ -122,12 +121,12 @@ def update_packages_to_latest(repo_path):
                     print(f"Failed to update {package_name} to version {latest_version}: {e}")
 
         else:
-            PR_updates = PR_updates + "No outdated packages found."
+            PR_updates = PR_updates + "\n\nNo outdated packages found."
             print("No outdated packages found.")
         return PR_updates
     
     except Exception as e:
-        PR_updates = PR_updates + "Failed to check and update packages:"+ str(e)
+        PR_updates = PR_updates + "\n\nFailed to check and update packages:"+ str(e)
         print(f"Failed to check and update packages: {e}")
 
     print('All packages have been updated to their latest versions.')
@@ -191,14 +190,15 @@ def main():
             run_command("composer install", cwd=repo_path)
 
             # Check if the branch exists and check it out or create a new one
-            branch_name = 'upgrade_packages'
+            branch_name = 'AutoTunePackages_upgrade_packages'
             print(f"Checking out or creating branch {branch_name} for {repo}...")
             checkout_or_create_branch(repo, branch_name)
 
             # Update packages to the latest versions
             print(f"Updating packages to the latest versions for {repo}...")
-            PR_updates = update_packages_to_latest(repo_path)
-            print(PR_updates)            
+            pr_body = f"This PR updates Composer dependencies"
+            pr_body = update_packages_to_latest(repo_path,pr_body)
+            print(pr_body)            
 
 
             if has_changes(repo):
@@ -211,8 +211,7 @@ def main():
                 push_branch(repo, branch_name)
 
                 # Create pull request
-                pr_title = 'Auto Upgrade Composer Dependencies'
-                pr_body = f"This PR updates Composer dependencies:\n\n{PR_updates}"
+                pr_title = '[AutoTunePackages] Auto Upgrade Composer Dependencies'
                 print(f"Creating pull request for {repo}...")
                 pr = create_pull_request(repo, branch_name, base_branch, pr_title, pr_body)
                 print(f"Pull request created: {pr['html_url']}")
