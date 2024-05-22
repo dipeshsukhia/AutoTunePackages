@@ -88,12 +88,13 @@ def update_packages_dependencies(repo_path):
     required_dev_packages = composer_data.get('require-dev', {})
     
     for package_name in required_packages.keys():
-        print(f'Updating {package_name} to the latest version...')
-        try:
-            run_command(f"composer require {package_name}", cwd=repo_path)
-            print(f'{package_name} updated successfully.')
-        except Exception as e:
-            print(f"Failed to update {package_name}: {e}")
+        if package_name.lower() != "php":
+            print(f'Updating {package_name} to the latest version...')
+            try:
+                run_command(f"composer require {package_name}", cwd=repo_path)
+                print(f'{package_name} updated successfully.')
+            except Exception as e:
+                print(f"Failed to update {package_name}: {e}")
     
     for package_name in required_dev_packages.keys():
         print(f'Updating {package_name} (dev) to the latest version...')
@@ -169,7 +170,7 @@ def update_packages_to_latest_mejor(repo_path,PR_updates):
 
     print('All packages have been updated to their latest versions.')
 
-def update_packages_to_latest(repo_path,PR_updates):    
+def update_packages_to_latest(repo_path,PR_updates):
     upgrade_php_version_in_composer(repo_path)
     update_packages_dependencies(repo_path)
     PR_updates = update_packages_to_latest_mejor(repo_path,PR_updates)    
