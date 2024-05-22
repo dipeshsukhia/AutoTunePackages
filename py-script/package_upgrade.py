@@ -102,7 +102,9 @@ def update_packages_dependencies(repo_path):
             print(f'{package_name} (dev) updated successfully.')
         except Exception as e:
             print(f"Failed to update {package_name} (dev): {e}")
-
+    
+    # Run composer update to apply the changes
+    run_command(['composer', 'update', '-W', '--with-all-dependencies'], cwd=repo_path)
     print('All packages have been updated to their latest minor version versions.')    
 
 def upgrade_php_version_in_composer(repo_path):    
@@ -120,10 +122,7 @@ def upgrade_php_version_in_composer(repo_path):
 
         # Save the updated composer.json file
         with open(composer_file, 'w') as file:
-            json.dump(composer_data, file, indent=4)
-
-        # Run composer update to apply the changes
-        run_command(['composer', 'update', '-W', '--with-all-dependencies'], cwd=repo_path)
+            json.dump(composer_data, file, indent=4)        
     except Exception as e:
         print(f"Failed to update packages: {e}")
 
