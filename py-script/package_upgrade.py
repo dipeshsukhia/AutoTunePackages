@@ -118,7 +118,7 @@ def update_packages_to_latest(repo_path):
                         PR_updates = PR_updates + "\n\n"+package_name+" updated from "+old_version+" to version "+latest_version
                     print(f"{package_name} updated to version {latest_version}")
                 except Exception as e:
-                    PR_updates = PR_updates + "\n\nFailed to update " + package_name + " from "+old_version+" to version " + latest_version + ":{e}"
+                    PR_updates = PR_updates + "\n\nFailed to update " + package_name + " from "+old_version+" to version " + latest_version + ":"+ str(e)
                     print(f"Failed to update {package_name} to version {latest_version}: {e}")
 
         else:
@@ -127,7 +127,7 @@ def update_packages_to_latest(repo_path):
         return PR_updates
     
     except Exception as e:
-        PR_updates = PR_updates + "Failed to check and update packages:{e}"
+        PR_updates = PR_updates + "Failed to check and update packages:"+ str(e)
         print(f"Failed to check and update packages: {e}")
 
     print('All packages have been updated to their latest versions.')
