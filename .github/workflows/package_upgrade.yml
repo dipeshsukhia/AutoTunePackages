@@ -3,7 +3,7 @@ name: Package Upgrade
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 1 * * MON,FRI' # Run at 1 AM (01:00) on Mondays and Fridays
+    - cron: '0 1 * * SUN' # Run at 1 AM (01:00) every Sunday
 
 jobs:
 
