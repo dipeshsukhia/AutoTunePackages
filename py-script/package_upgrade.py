@@ -9,20 +9,40 @@ from git import Repo, GitCommandError, Actor
 
 # Configuration
 GITHUB_TOKEN = sys.argv[1]
+GITHUB_ORG = "entrata"
 GITHUB_USERNAME = 'entrata action'
 GITHUB_EMAIL = 'actions@entrata.com'
-REPOS = [    
-  #'entrata/package-php-sap-api',
-   'entrata/package-php-queue'
-#   'entrata/package-php-nacha',
-#   'entrata/package-php-x12'
-  # Add more repositories here
-]
 BASE_DIR = './PackageUpgrade'
+PREFIX = "package-php-"
 
 # Ensure the base directory exists
 if not os.path.exists(BASE_DIR):
     os.makedirs(BASE_DIR)
+
+def get_github_repos_with_prefix(organization, token, prefix):
+    url = f"https://api.github.com/orgs/{organization}/repos"
+    headers = {
+        "Authorization": f"token {token}"
+    }
+
+    repos = []
+    page = 1
+
+    while True:
+        response = requests.get(url, headers=headers, params={"page": page, "per_page": 100})
+        if response.status_code != 200:
+            raise Exception(f"Failed to fetch repositories: {response.status_code} {response.text}")
+        
+        page_data = response.json()
+        if not page_data:
+            break
+
+        repos.extend(page_data)
+        page += 1
+
+    # Filter repository names based on the prefix
+    filtered_repo_names = [repo['name'] for repo in repos if repo['name'].startswith(prefix)]
+    return filtered_repo_names
 
 def run_command(command, cwd=None):
     result = subprocess.run(command, shell=True, cwd=cwd, text=True, capture_output=True)
@@ -202,9 +222,9 @@ def push_branch(repo, branch_name):
     origin.push(branch_name)
 
 def create_pull_request(repo, branch_name, base_branch, title, body):
-    owner, repo_name = repo.remotes.origin.url.split('/')[-2:]
+    organization, repo_name = repo.remotes.origin.url.split('/')[-2:]
     repo_name = repo_name.replace('.git', '')
-    url = f"https://api.github.com/repos/{owner}/{repo_name}/pulls"
+    url = f"https://api.github.com/repos/{organization}/{repo_name}/pulls"
     headers = {
         'Authorization': f'token {GITHUB_TOKEN}',
         'Accept': 'application/vnd.github.v3+json'
@@ -222,13 +242,14 @@ def create_pull_request(repo, branch_name, base_branch, title, body):
     return response.json()
 
 def main():
-    for repo in REPOS:
-        repo_url = f"https://username:{GITHUB_TOKEN}@github.com/{repo}.git"
-        repo_path = os.path.join(BASE_DIR, repo.split('/')[-1])
+    REPOS = get_github_repos_with_prefix(GITHUB_ORG, GITHUB_TOKEN, PREFIX)
+    for repo_name in REPOS:        
+        repo_url = f"https://username:{GITHUB_TOKEN}@github.com/{GITHUB_ORG}/{repo_name}.git"
+        repo_path = os.path.join(BASE_DIR, repo_name)
         
         try:
             # Clone the repository
-            print(f"Cloning {repo}...")
+            print(f"Cloning {repo_name}...")
             repo = clone_repo(repo_url, repo_path)
             repo.config_writer().set_value("user", "name", GITHUB_USERNAME).release()
             repo.config_writer().set_value("user", "email", GITHUB_EMAIL).release()
