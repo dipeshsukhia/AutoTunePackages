@@ -14,6 +14,12 @@ GITHUB_USERNAME = 'entrata action'
 GITHUB_EMAIL = 'actions@entrata.com'
 BASE_DIR = './PackageUpgrade'
 PREFIX = "package-php-"
+PACKAGE_REPLACE = {
+    "psi/unit-test": "phpunit/phpunit"
+}
+REPOS = [
+    'package-php-sms'
+]
 
 # Ensure the base directory exists
 if not os.path.exists(BASE_DIR):
@@ -51,16 +57,19 @@ def run_command(command, cwd=None):
         raise Exception(f"Command failed: {command}")
     return result.stdout.strip()
 
+def get_composer_data(repo_path):
+    # Get the composer.json content
+    composer_file = os.path.join(repo_path, 'composer.json')
+    with open(composer_file, 'r') as file:
+        composer_data = json.load(file)
+    return composer_data
+
 def clone_repo(repo_url, path):
     return Repo.clone_from(repo_url, path)
 
 def is_dev_package(package_name, repo_path):
     try:
-        # Get the composer.json content
-        composer_json_path = f"{repo_path}/composer.json"
-        with open(composer_json_path, 'r') as file:
-            composer_data = json.load(file)
-        
+        composer_data = get_composer_data(repo_path)        
         # Check if the package exists in require-dev
         return package_name in composer_data.get('require-dev', {})
     except Exception as e:
@@ -99,11 +108,39 @@ def checkout_or_create_branch(repo, branch_name):
     except GitCommandError:
         repo.git.checkout('-b', branch_name)
 
-def update_packages_dependencies(repo_path):    
-    composer_file = os.path.join(repo_path, 'composer.json')
-    with open(composer_file, 'r') as file:
-        composer_data = json.load(file)
+def replace_packages(repo_path,PR_updates):
+    """
+    Replaces specific packages with new ones.
+    :param repo_path: Path to the repository
+    """
+    try:        
+        composer_data = get_composer_data(repo_path)
+        required_packages = composer_data.get('require', {})
+        required_dev_packages = composer_data.get('require-dev', {})
 
+        # Replace packages
+        for old_package, new_package in PACKAGE_REPLACE.items():
+            # Check if the old package is in require or require-dev
+            print(f"Replaced {old_package} with {new_package}")
+            if old_package in required_packages:
+                run_command(f"composer remove {old_package} --no-interaction", cwd=repo_path)
+                run_command(f"composer require {new_package}", cwd=repo_path)
+                print(f"Replaced {old_package} with {new_package} in require.")
+                PR_updates = PR_updates + f"\n\nReplaced {old_package} with {new_package} in require."
+            elif old_package in required_dev_packages:
+                run_command(f"composer remove --dev {old_package} --no-interaction", cwd=repo_path)
+                run_command(f"composer require --dev {new_package}", cwd=repo_path)
+                print(f"Replaced {old_package} with {new_package} in require-dev.")
+                PR_updates = PR_updates + f"\n\nReplaced {old_package} with {new_package} in require-dev."
+            else:
+                print(f"{old_package} not found in composer.json. Skipping replacement.")
+
+    except Exception as e:
+        print(f"Failed to replace packages: {e}")
+    return PR_updates
+
+def update_packages_dependencies(repo_path):    
+    composer_data = get_composer_data(repo_path)
     required_packages = composer_data.get('require', {})
     required_dev_packages = composer_data.get('require-dev', {})
     
@@ -191,11 +228,11 @@ def update_packages_to_latest_mejor(repo_path,PR_updates):
     print('All packages have been updated to their latest versions.')
 
 def update_packages_to_latest(repo_path,PR_updates):
+    PR_updates = replace_packages(repo_path,PR_updates)
     upgrade_php_version_in_composer(repo_path)
     update_packages_dependencies(repo_path)
     PR_updates = update_packages_to_latest_mejor(repo_path,PR_updates)    
     return PR_updates
-
 
 def checkout_or_create_branch(repo, branch_name):
     try:
@@ -242,7 +279,7 @@ def create_pull_request(repo, branch_name, base_branch, title, body):
     return response.json()
 
 def main():
-    REPOS = get_github_repos_with_prefix(GITHUB_ORG, GITHUB_TOKEN, PREFIX)
+    REPOS = get_github_repos_with_prefix(GITHUB_ORG, GITHUB_TOKEN, PREFIX)    
     for repo_name in REPOS:        
         repo_url = f"https://username:{GITHUB_TOKEN}@github.com/{GITHUB_ORG}/{repo_name}.git"
         repo_path = os.path.join(BASE_DIR, repo_name)
