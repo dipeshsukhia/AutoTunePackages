@@ -68,8 +68,14 @@ def get_composer_data(repo_path):
         composer_data = json.load(file)
     return composer_data
 
-def clone_repo(repo_url, path):
-    return Repo.clone_from(repo_url, path)
+def setup_repo(repo_name, path):
+
+    print(f"Cloning {repo_name}...")
+    repo_url = f"https://username:{GITHUB_TOKEN}@github.com/{GITHUB_ORG}/{repo_name}.git"
+    repo = Repo.clone_from(repo_url, path)
+    repo.config_writer().set_value("user", "name", GITHUB_USERNAME).release()
+    repo.config_writer().set_value("user", "email", GITHUB_EMAIL).release()
+    return repo
 
 def get_major_minor_version(version):
     # Split the version string by '.'
@@ -98,6 +104,7 @@ def get_php_version():
         raise
 
 def checkout_or_create_branch(repo, branch_name):
+    print(f"checkout out or creating branch {branch_name} for {repo}...")
     try:
         repo.git.checkout(branch_name)
     except GitCommandError:
@@ -163,8 +170,7 @@ def upgrade_php_version_in_composer(repo_path,PR_updates):
         composer_file = os.path.join(repo_path, 'composer.json')
 
         # Update the PHP version requirement
-        if 'require' in composer_data and 'php' in composer_data['require']:
-            
+        if 'require' in composer_data and 'php' in composer_data['require']:            
             if composer_data['require']['php'] != f">={php_version}":
                 composer_data['require']['php'] = f">={php_version}"
                 PR_updates += "\n\nPHP version update to >=" + php_version
@@ -217,91 +223,84 @@ def update_packages_to_latest_mejor(repo_path,PR_updates):
 
     print('All packages have been updated to their latest versions.')
 
-def update_packages_to_latest(repo_path,PR_updates):
-    PR_updates = replace_packages(repo_path,PR_updates)
+def update_packages_to_latest(repo_path):
+    print(f"Updating packages to the latest versions for {repo_path}...")
+    run_command("composer install", cwd=repo_path)
+    PR_updates = f"This PR updates Composer dependencies"
     PR_updates = upgrade_php_version_in_composer(repo_path,PR_updates)
     update_packages_dependencies(repo_path)
+    PR_updates = replace_packages(repo_path,PR_updates)
     PR_updates = update_packages_to_latest_mejor(repo_path,PR_updates)
 
     return PR_updates
 
-def checkout_or_create_branch(repo, branch_name):
-    try:
-        repo.git.checkout(branch_name)
-    except GitCommandError:
-        repo.git.checkout('-b', branch_name)
-
-def has_changes(repo):     
+def has_changes(repo):
     return bool(repo.git.status('--porcelain'))
 
-def commit_changes(repo, commit_message):
+def commit_changes(repo):
+    print(f"Committing changes for {repo}...")
+    commit_message = 'auto upgrade Composer dependencies'
     author = Actor(GITHUB_USERNAME, GITHUB_EMAIL)
     repo.git.add(all=True)
     repo.index.commit(commit_message, author=author)
 
 def push_branch(repo, branch_name):
+    print(f"Pushing branch {branch_name} for {repo}...")
     origin = repo.remote(name='origin')
     origin.push(branch_name)
 
-def create_pull_request(repo, branch_name, base_branch, title, body):
-    organization, repo_name = repo.remotes.origin.url.split('/')[-2:]
-    repo_name = repo_name.replace('.git', '')
-    url = f"https://api.github.com/repos/{organization}/{repo_name}/pulls"
-    headers = {
-        'Authorization': f'token {GITHUB_TOKEN}',
-        'Accept': 'application/vnd.github.v3+json'
-    }
-    data = {
-        'title': title,
-        'body': body,
-        'head': branch_name,
-        'base': base_branch
-    }
-    response = requests.post(url, json=data, headers=headers)
-    if response.status_code != 201:
-        print(f"Error creating pull request for {repo_name}: {response.text}")  
-    response.raise_for_status()
-    return response.json()
+def create_pull_request(repo, branch_name, base_branch, body):    
+    try:
+        print(f"Creating pull request for {repo}...")
+        title = '[AutoTunePackages] Auto Upgrade Composer Dependencies'
+        organization, repo_name = repo.remotes.origin.url.split('/')[-2:]
+        repo_name = repo_name.replace('.git', '')
+        url = f"https://api.github.com/repos/{organization}/{repo_name}/pulls"
+        headers = {
+            'Authorization': f'token {GITHUB_TOKEN}',
+            'Accept': 'application/vnd.github.v3+json'
+        }
+        data = {
+            'title': title,
+            'body': body,
+            'head': branch_name,
+            'base': base_branch
+        }
+        response = requests.post(url, json=data, headers=headers)
+        if response.status_code != 201:
+            print(f"Error creating pull request for {repo_name}: {response.text}")  
+        response.raise_for_status()
+        pr = response.json()
+        print(f"Pull request created: {pr['html_url']}")
+    except Exception as e:        
+        print(f"{e}")
 
 def main():
     REPOS = get_github_repos_with_prefix(GITHUB_ORG, GITHUB_TOKEN, PREFIX)
-    for repo_name in REPOS:
-        repo_url = f"https://username:{GITHUB_TOKEN}@github.com/{GITHUB_ORG}/{repo_name}.git"
+    for repo_name in REPOS:        
         repo_path = os.path.join(BASE_DIR, repo_name)
-        
         try:
-            # Clone the repository
-            print(f"Cloning {repo_name}...")
-            repo = clone_repo(repo_url, repo_path)
-            repo.config_writer().set_value("user", "name", GITHUB_USERNAME).release()
-            repo.config_writer().set_value("user", "email", GITHUB_EMAIL).release()
+            # Setup the repository
+            repo = setup_repo(repo_name, repo_path)
             base_branch = repo.active_branch.name
-            run_command("composer install", cwd=repo_path)
 
             # Check if the branch exists and check it out or create a new one
-            branch_name = 'AutoTunePackages_upgrade_packages'
-            print(f"Checking out or creating branch {branch_name} for {repo}...")
+            branch_name = 'AutoTunePackages_upgrade_packages'      
             checkout_or_create_branch(repo, branch_name)
 
             # Update packages to the latest versions
-            print(f"Updating packages to the latest versions for {repo}...")
-            pr_body = f"This PR updates Composer dependencies"
-            pr_body = update_packages_to_latest(repo_path,pr_body)
+            pr_body = update_packages_to_latest(repo_path)
 
             if has_changes(repo):
-                # Commit changes
-                print(f"Committing changes for {repo}...")
-                commit_changes(repo, 'chore: auto upgrade Composer dependencies')
+                # Commit changes                
+                commit_changes(repo)
 
-                # Push branch
-                print(f"Pushing branch {branch_name} for {repo}...")
+                # Push branch                
                 push_branch(repo, branch_name)
 
                 # Create pull request
-                pr_title = '[AutoTunePackages] Auto Upgrade Composer Dependencies'
-                print(f"Creating pull request for {repo}...")
-                pr = create_pull_request(repo, branch_name, base_branch, pr_title, pr_body)
-                print(f"Pull request created: {pr['html_url']}")
+                
+                create_pull_request(repo, branch_name, base_branch, pr_body)
 
         except Exception as e:
             print(f"Error processing {repo}: {e}")
