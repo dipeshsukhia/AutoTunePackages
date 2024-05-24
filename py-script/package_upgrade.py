@@ -18,7 +18,7 @@ PACKAGE_REPLACE = {
     "psi/unit-test": "phpunit/phpunit"
 }
 REPOS = [
-    'package-php-sms'
+    'package-php-de-dupe'
 ]
 
 # Ensure the base directory exists
@@ -26,29 +26,33 @@ if not os.path.exists(BASE_DIR):
     os.makedirs(BASE_DIR)
 
 def get_github_repos_with_prefix(organization, token, prefix):
-    url = f"https://api.github.com/orgs/{organization}/repos"
-    headers = {
-        "Authorization": f"token {token}"
-    }
+    try:
+        url = f"https://api.github.com/orgs/{organization}/repos"
+        headers = {
+            "Authorization": f"token {token}"
+        }
 
-    repos = []
-    page = 1
+        repos = []
+        page = 1
 
-    while True:
-        response = requests.get(url, headers=headers, params={"page": page, "per_page": 100})
-        if response.status_code != 200:
-            raise Exception(f"Failed to fetch repositories: {response.status_code} {response.text}")
-        
-        page_data = response.json()
-        if not page_data:
-            break
+        while True:
+            response = requests.get(url, headers=headers, params={"page": page, "per_page": 100})
+            if response.status_code != 200:
+                raise Exception(f"Failed to fetch repositories: {response.status_code} {response.text}")
+            
+            page_data = response.json()
+            if not page_data:
+                break
 
-        repos.extend(page_data)
-        page += 1
+            repos.extend(page_data)
+            page += 1
 
-    # Filter repository names based on the prefix
-    filtered_repo_names = [repo['name'] for repo in repos if repo['name'].startswith(prefix)]
-    return filtered_repo_names
+        # Filter repository names based on the prefix
+        filtered_repo_names = [repo['name'] for repo in repos if repo['name'].startswith(prefix)]
+        return filtered_repo_names
+    except Exception as e:
+        print(f"Failed to replace packages: {e}")
+    return []
 
 def run_command(command, cwd=None):
     result = subprocess.run(command, shell=True, cwd=cwd, text=True, capture_output=True)
@@ -67,15 +71,6 @@ def get_composer_data(repo_path):
 def clone_repo(repo_url, path):
     return Repo.clone_from(repo_url, path)
 
-def is_dev_package(package_name, repo_path):
-    try:
-        composer_data = get_composer_data(repo_path)        
-        # Check if the package exists in require-dev
-        return package_name in composer_data.get('require-dev', {})
-    except Exception as e:
-        print(f"Failed to determine if {package_name} is a dev package: {e}")
-        return False
-    
 def get_major_minor_version(version):
     # Split the version string by '.'
     parts = version.split('.')
@@ -108,19 +103,15 @@ def checkout_or_create_branch(repo, branch_name):
     except GitCommandError:
         repo.git.checkout('-b', branch_name)
 
-def replace_packages(repo_path,PR_updates):
-    """
-    Replaces specific packages with new ones.
-    :param repo_path: Path to the repository
-    """
-    try:        
+def replace_packages(repo_path,PR_updates):    
+    try:      
         composer_data = get_composer_data(repo_path)
         required_packages = composer_data.get('require', {})
         required_dev_packages = composer_data.get('require-dev', {})
 
         # Replace packages
         for old_package, new_package in PACKAGE_REPLACE.items():
-            # Check if the old package is in require or require-dev            
+            # Check if the old package is in require or require-dev   
             if old_package in required_packages:
                 run_command(f"composer remove {old_package} --no-interaction", cwd=repo_path)
                 run_command(f"composer require {new_package}", cwd=repo_path)
@@ -138,57 +129,60 @@ def replace_packages(repo_path,PR_updates):
         print(f"Failed to replace packages: {e}")
     return PR_updates
 
-def update_packages_dependencies(repo_path):    
-    composer_data = get_composer_data(repo_path)
-    required_packages = composer_data.get('require', {})
-    required_dev_packages = composer_data.get('require-dev', {})
-    
-    for package_name in required_packages.keys():
-        if package_name.lower() != "php":
-            print(f'Updating {package_name} to the latest version...')
-            try:
-                run_command(f"composer require {package_name}", cwd=repo_path)
-                print(f'{package_name} updated successfully.')
-            except Exception as e:
-                print(f"Failed to update {package_name}: {e}")
-    
-    for package_name in required_dev_packages.keys():
-        print(f'Updating {package_name} (dev) to the latest version...')
-        try:            
-            run_command(f"composer require --dev {package_name}", cwd=repo_path)
-            print(f'{package_name} (dev) updated successfully.')
-        except Exception as e:
-            print(f"Failed to update {package_name} (dev): {e}")
-    
-    # Run composer update to apply the changes
-    run_command(['composer', 'update', '-W', '--with-all-dependencies'], cwd=repo_path)
-    print('All packages have been updated to their latest minor version versions.')    
-
-def upgrade_php_version_in_composer(repo_path):    
+def update_packages_dependencies(repo_path):
     try:
+        composer_data = get_composer_data(repo_path)
+        required_packages = composer_data.get('require', {})
+        required_dev_packages = composer_data.get('require-dev', {})
+        
+        for package_name in required_packages.keys():
+            if package_name.lower() != "php":
+                print(f'Updating {package_name} to the latest version...')
+                try:
+                    run_command(f"composer require {package_name}", cwd=repo_path)
+                except Exception as e:
+                    print(f"Failed to update {package_name}: {e}")
+        
+        for package_name in required_dev_packages.keys():
+            print(f'Updating {package_name} (dev) to the latest version...')
+            try:            
+                run_command(f"composer require --dev {package_name}", cwd=repo_path)
+            except Exception as e:
+                print(f"Failed to update {package_name} (dev): {e}")
+        
+        # Run composer update to apply the changes
+        run_command(['composer', 'update', '-W', '--with-all-dependencies'], cwd=repo_path)
+        print('All packages have been updated to their latest minor version versions.')
+    except Exception as e:
+        print(f"Failed: {e}")
+
+def upgrade_php_version_in_composer(repo_path,PR_updates):    
+    try:
+        composer_data = get_composer_data(repo_path)
         php_version = get_major_minor_version(get_php_version())
         composer_file = os.path.join(repo_path, 'composer.json')
 
-        # Load the composer.json file
-        with open(composer_file, 'r') as file:
-            composer_data = json.load(file)
-
         # Update the PHP version requirement
         if 'require' in composer_data and 'php' in composer_data['require']:
-            composer_data['require']['php'] = f">={php_version}"
-
-        # Save the updated composer.json file
-        with open(composer_file, 'w') as file:
-            json.dump(composer_data, file, indent=4)        
+            
+            if composer_data['require']['php'] != f">={php_version}":
+                composer_data['require']['php'] = f">={php_version}"
+                PR_updates = PR_updates + "\n\nPHP version update to >=" + php_version
+                # Save the updated composer.json file
+                with open(composer_file, 'w') as file:
+                    json.dump(composer_data, file, indent=4)
     except Exception as e:
         print(f"Failed to update packages: {e}")
+    return PR_updates
 
-def update_packages_to_latest_mejor(repo_path,PR_updates):
+def update_packages_to_latest_mejor(repo_path,PR_updates):    
     try:
+        composer_data = get_composer_data(repo_path)
         # Run 'composer outdated' command to get the outdated packages
         outdated_output = run_command("composer outdated --direct --format=json", cwd=repo_path)
         # Parse the JSON output
         outdated_packages = json.loads(outdated_output)
+        required_dev_packages = composer_data.get('require-dev', {})
 
         # Check if there are any outdated packages
         if 'installed' in outdated_packages and outdated_packages['installed']:
@@ -199,13 +193,10 @@ def update_packages_to_latest_mejor(repo_path,PR_updates):
                 latest_version = get_major_minor_version(package_info['latest'])
                 old_version = get_major_minor_version(package_info['version'])
                 package_name = package_info['name']
-                
-                # Determine if the package is a dev dependency
-                is_dev_dependency = is_dev_package(package_name, repo_path)
 
                 # Update the package to the latest version
                 try:
-                    if is_dev_dependency:
+                    if package_name in required_dev_packages:
                         run_command(f"composer require --dev {package_name}:^{latest_version} -W", cwd=repo_path)
                     else:
                         run_command(f"composer require {package_name}:^{latest_version} -W", cwd=repo_path)
@@ -228,9 +219,10 @@ def update_packages_to_latest_mejor(repo_path,PR_updates):
 
 def update_packages_to_latest(repo_path,PR_updates):
     PR_updates = replace_packages(repo_path,PR_updates)
-    upgrade_php_version_in_composer(repo_path)
+    PR_updates = upgrade_php_version_in_composer(repo_path,PR_updates)
     update_packages_dependencies(repo_path)
-    PR_updates = update_packages_to_latest_mejor(repo_path,PR_updates)    
+    PR_updates = update_packages_to_latest_mejor(repo_path,PR_updates)
+
     return PR_updates
 
 def checkout_or_create_branch(repo, branch_name):
@@ -273,13 +265,13 @@ def create_pull_request(repo, branch_name, base_branch, title, body):
     }
     response = requests.post(url, json=data, headers=headers)
     if response.status_code != 201:
-        print(f"Error creating pull request for {repo_name}: {response.text}")            
+        print(f"Error creating pull request for {repo_name}: {response.text}")  
     response.raise_for_status()
     return response.json()
 
 def main():
-    REPOS = get_github_repos_with_prefix(GITHUB_ORG, GITHUB_TOKEN, PREFIX)    
-    for repo_name in REPOS:        
+    REPOS = get_github_repos_with_prefix(GITHUB_ORG, GITHUB_TOKEN, PREFIX)
+    for repo_name in REPOS:
         repo_url = f"https://username:{GITHUB_TOKEN}@github.com/{GITHUB_ORG}/{repo_name}.git"
         repo_path = os.path.join(BASE_DIR, repo_name)
         
@@ -301,7 +293,7 @@ def main():
             print(f"Updating packages to the latest versions for {repo}...")
             pr_body = f"This PR updates Composer dependencies"
             pr_body = update_packages_to_latest(repo_path,pr_body)
-            print(pr_body)            
+            print(pr_body)
 
 
             if has_changes(repo):
