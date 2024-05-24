@@ -120,8 +120,7 @@ def replace_packages(repo_path,PR_updates):
 
         # Replace packages
         for old_package, new_package in PACKAGE_REPLACE.items():
-            # Check if the old package is in require or require-dev
-            print(f"Replaced {old_package} with {new_package}")
+            # Check if the old package is in require or require-dev            
             if old_package in required_packages:
                 run_command(f"composer remove {old_package} --no-interaction", cwd=repo_path)
                 run_command(f"composer require {new_package}", cwd=repo_path)
