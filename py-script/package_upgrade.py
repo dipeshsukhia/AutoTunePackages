@@ -18,7 +18,7 @@ PACKAGE_REPLACE = {
     "psi/unit-test": "phpunit/phpunit"
 }
 REPOS = [
-    'package-php-de-dupe'
+    'package-php-queue'
 ]
 
 # Ensure the base directory exists
@@ -116,12 +116,12 @@ def replace_packages(repo_path,PR_updates):
                 run_command(f"composer remove {old_package} --no-interaction", cwd=repo_path)
                 run_command(f"composer require {new_package}", cwd=repo_path)
                 print(f"Replaced {old_package} with {new_package} in require.")
-                PR_updates = PR_updates + f"\n\nReplaced {old_package} with {new_package} in require."
+                PR_updates += f"\n\nReplaced {old_package} with {new_package} in require."
             elif old_package in required_dev_packages:
                 run_command(f"composer remove --dev {old_package} --no-interaction", cwd=repo_path)
                 run_command(f"composer require --dev {new_package}", cwd=repo_path)
                 print(f"Replaced {old_package} with {new_package} in require-dev.")
-                PR_updates = PR_updates + f"\n\nReplaced {old_package} with {new_package} in require-dev."
+                PR_updates += f"\n\nReplaced {old_package} with {new_package} in require-dev."
             else:
                 print(f"{old_package} not found in composer.json. Skipping replacement.")
 
@@ -167,7 +167,7 @@ def upgrade_php_version_in_composer(repo_path,PR_updates):
             
             if composer_data['require']['php'] != f">={php_version}":
                 composer_data['require']['php'] = f">={php_version}"
-                PR_updates = PR_updates + "\n\nPHP version update to >=" + php_version
+                PR_updates += "\n\nPHP version update to >=" + php_version
                 # Save the updated composer.json file
                 with open(composer_file, 'w') as file:
                     json.dump(composer_data, file, indent=4)
@@ -188,8 +188,7 @@ def update_packages_to_latest_mejor(repo_path,PR_updates):
         if 'installed' in outdated_packages and outdated_packages['installed']:
             print("Outdated packages detected. Updating to the latest versions...")
             # Iterate over each outdated package
-            for package_info in outdated_packages['installed']:
-                print(package_info)
+            for package_info in outdated_packages['installed']:                
                 latest_version = get_major_minor_version(package_info['latest'])
                 old_version = get_major_minor_version(package_info['version'])
                 package_name = package_info['name']
@@ -198,21 +197,22 @@ def update_packages_to_latest_mejor(repo_path,PR_updates):
                 try:
                     if package_name in required_dev_packages:
                         run_command(f"composer require --dev {package_name}:^{latest_version} -W", cwd=repo_path)
+                        PR_updates += "\n\n"+package_name+" updated from "+old_version+" to version "+latest_version
                     else:
                         run_command(f"composer require {package_name}:^{latest_version} -W", cwd=repo_path)
-                        PR_updates = PR_updates + "\n\n"+package_name+" updated from "+old_version+" to version "+latest_version
+                        PR_updates += "\n\n"+package_name+" updated from "+old_version+" to version "+latest_version
                     print(f"{package_name} updated to version {latest_version}")
                 except Exception as e:
-                    PR_updates = PR_updates + "\n\nFailed to update " + package_name + " from "+old_version+" to version " + latest_version + ":"+ str(e)
+                    PR_updates += "\n\nFailed to update " + package_name + " from "+old_version+" to version " + latest_version + ":"+ str(e)
                     print(f"Failed to update {package_name} to version {latest_version}: {e}")
 
         else:
-            PR_updates = PR_updates + "\n\nNo outdated packages found."
+            PR_updates += "\n\nNo outdated packages found."
             print("No outdated packages found.")
         return PR_updates
     
     except Exception as e:
-        PR_updates = PR_updates + "\n\nFailed to check and update packages:"+ str(e)
+        PR_updates += "\n\nFailed to check and update packages:"+ str(e)
         print(f"Failed to check and update packages: {e}")
 
     print('All packages have been updated to their latest versions.')
@@ -231,13 +231,7 @@ def checkout_or_create_branch(repo, branch_name):
     except GitCommandError:
         repo.git.checkout('-b', branch_name)
 
-def has_changes(repo):
-     # Get the status
-    status = repo.git.status()
-
-    # Print the status
-    print("Git Status:")
-    print(status)
+def has_changes(repo):     
     return bool(repo.git.status('--porcelain'))
 
 def commit_changes(repo, commit_message):
@@ -293,8 +287,6 @@ def main():
             print(f"Updating packages to the latest versions for {repo}...")
             pr_body = f"This PR updates Composer dependencies"
             pr_body = update_packages_to_latest(repo_path,pr_body)
-            print(pr_body)
-
 
             if has_changes(repo):
                 # Commit changes
