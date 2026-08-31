@@ -1,300 +1,615 @@
-import os
-import sys
-import subprocess
-import shutil
-import requests
+#!/usr/bin/env python3
+"""Safely maintain Composer dependencies across a set of GitHub repositories.
+
+The bot intentionally upgrades only direct dependencies that Composer reports as
+minor/patch updates. Major upgrades remain a manual decision for each project.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
 import json
-import re
-from git import Repo, GitCommandError, Actor
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable, Sequence
+
+import requests
+from git import Actor, GitCommandError, Repo
+
+
+DEFAULT_ORGANIZATION = "entrata"
+DEFAULT_PREFIX = "package-php-"
+DEFAULT_PHP_TARGET = "8.3"
+DEFAULT_BRANCH = "AutoTunePackages_upgrade_packages"
+PACKAGE_REPLACEMENTS = {"psi/unit-test": "phpunit/phpunit"}
+REQUEST_TIMEOUT_SECONDS = 30
+PR_TITLE = "[AutoTunePackages] Composer and PHP 8.3 upgrade"
+
+
+@dataclass(frozen=True)
+class BotConfig:
+    github_token: str
+    github_org: str = DEFAULT_ORGANIZATION
+    repo_prefix: str = DEFAULT_PREFIX
+    target_php: str = DEFAULT_PHP_TARGET
+    branch_name: str = DEFAULT_BRANCH
+    repos: tuple[str, ...] = ()
+    dry_run: bool = False
+
+
+@dataclass
+class CommandResult:
+    args: list[str]
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+class CommandError(RuntimeError):
+    def __init__(self, result: CommandResult):
+        super().__init__(f"Command failed ({result.returncode}): {' '.join(result.args)}")
+        self.result = result
+
+
+@dataclass
+class CheckResult:
+    name: str
+    result: CommandResult
+
+    @property
+    def passed(self) -> bool:
+        return self.result.returncode == 0
+
+
+@dataclass
+class RepositoryOutcome:
+    repo_name: str
+    changes: list[str] = field(default_factory=list)
+    checks: list[CheckResult] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    pr_url: str | None = None
+    pushed: bool = False
+
+    @property
+    def failed(self) -> bool:
+        return bool(self.errors) or any(not check.passed for check in self.checks)
+
+
+def run_command(
+    args: Sequence[str],
+    cwd: Path | str | None = None,
+    *,
+    allowed_returncodes: Iterable[int] = (0,),
+    env: dict[str, str] | None = None,
+) -> CommandResult:
+    """Run a command without a shell, returning its captured output."""
+    command = [str(argument) for argument in args]
+    result = subprocess.run(
+        command,
+        cwd=str(cwd) if cwd is not None else None,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    command_result = CommandResult(command, result.returncode, result.stdout, result.stderr)
+    if result.returncode not in set(allowed_returncodes):
+        raise CommandError(command_result)
+    return command_result
+
+
+def truncate(text: str, limit: int = 2_000) -> str:
+    """Keep PR diagnostics useful without exceeding GitHub's body limits."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}\n… output truncated …"
+
+
+def command_diagnostic(result: CommandResult) -> str:
+    output = "\n".join(part for part in (result.stdout.strip(), result.stderr.strip()) if part)
+    if not output:
+        output = "No command output was captured."
+    return f"`{' '.join(result.args)}` exited with {result.returncode}.\n\n```text\n{truncate(output)}\n```"
+
 
 class PackageUpgrade:
-    def __init__(self, github_token, github_org, github_username, github_email, base_dir, prefix, package_replace, repos):
-        self.github_token = github_token
-        self.github_org = github_org
-        self.github_username = github_username
-        self.github_email = github_email
-        self.base_dir = base_dir
-        self.prefix = prefix
-        self.package_replace = package_replace
-        # Check if repos is an empty array or None, then fetch from GitHub
-        if not repos:
-            self.repos = self.get_github_repos_with_prefix()
-        else:
-            self.repos = repos
+    def __init__(self, config: BotConfig, session: requests.Session | None = None):
+        self.config = config
+        self.session = session or requests.Session()
+        self.session.headers.update(
+            {
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {config.github_token}",
+                "X-GitHub-Api-Version": "2022-11-28",
+            }
+        )
 
-        if not os.path.exists(base_dir):
-            os.makedirs(base_dir)
+    def github_request(self, method: str, path: str, **kwargs: Any) -> Any:
+        response = self.session.request(
+            method,
+            f"https://api.github.com{path}",
+            timeout=REQUEST_TIMEOUT_SECONDS,
+            **kwargs,
+        )
+        if not response.ok:
+            raise RuntimeError(
+                f"GitHub API {method} {path} failed: {response.status_code} {response.text}"
+            )
+        if not response.content:
+            return None
+        return response.json()
 
-    def get_github_repos_with_prefix(self):
-        try:
-            url = f"https://api.github.com/orgs/{self.github_org}/repos"
-            headers = {"Authorization": f"token {self.github_token}"}
-            repos = []
-            page = 1
+    def github_graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        payload = self.github_request(
+            "POST",
+            "/graphql",
+            json={"query": query, "variables": variables},
+        )
+        if payload.get("errors"):
+            raise RuntimeError(f"GitHub GraphQL request failed: {payload['errors']}")
+        return payload["data"]
 
-            while True:
-                response = requests.get(url, headers=headers, params={"page": page, "per_page": 100})
-                if response.status_code != 200:
-                    raise Exception(f"Failed to fetch repositories: {response.status_code} {response.text}")
+    def get_github_repos_with_prefix(self) -> list[str]:
+        repos: list[str] = []
+        page = 1
+        while True:
+            response = self.github_request(
+                "GET",
+                f"/orgs/{self.config.github_org}/repos",
+                params={"page": page, "per_page": 100, "type": "all"},
+            )
+            if not response:
+                break
+            repos.extend(
+                repo["name"]
+                for repo in response
+                if repo["name"].startswith(self.config.repo_prefix) and not repo.get("archived", False)
+            )
+            page += 1
+        return repos
 
-                page_data = response.json()
-                if not page_data:
-                    break
+    def clone_url(self, repo_name: str) -> str:
+        """Return an unauthenticated URL so credentials never enter Git config."""
+        return f"https://github.com/{self.config.github_org}/{repo_name}.git"
 
-                repos.extend(page_data)
-                page += 1
+    def git_auth_env(self) -> dict[str, str]:
+        """Supply the PAT as an HTTP header for Git without putting it in a URL."""
+        basic_auth = base64.b64encode(
+            f"x-access-token:{self.config.github_token}".encode("utf-8")
+        ).decode("ascii")
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+                "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic_auth}",
+                "GIT_TERMINAL_PROMPT": "0",
+            }
+        )
+        return environment
 
-            filtered_repo_names = [repo['name'] for repo in repos if repo['name'].startswith(self.prefix)]
-            return filtered_repo_names
-        except Exception as e:
-            print(f"Failed to replace packages: {e}")
-        return []
-
-    @staticmethod
-    def run_command(command, cwd=None):
-        result = subprocess.run(command, shell=True, cwd=cwd, text=True, capture_output=True)
-        if result.returncode != 0:
-            print(f"Command failed: {command}\nError: {result.stderr}")
-            raise Exception(f"Command failed: {command}")
-        return result.stdout.strip()
-
-    @staticmethod
-    def get_composer_data(repo_path):
-        composer_file = os.path.join(repo_path, 'composer.json')
-        with open(composer_file, 'r') as file:
-            composer_data = json.load(file)
-        return composer_data
-
-    def setup_repo(self, repo_name, path):
-        print(f"Cloning {repo_name}...")
-        repo_url = f"https://username:{self.github_token}@github.com/{self.github_org}/{repo_name}.git"
-        repo = Repo.clone_from(repo_url, path)
-        repo.config_writer().set_value("user", "name", self.github_username).release()
-        repo.config_writer().set_value("user", "email", self.github_email).release()
+    def setup_repo(self, repo_name: str, repo_path: Path) -> Repo:
+        print(f"Cloning {repo_name}…")
+        repo = Repo.clone_from(self.clone_url(repo_name), repo_path, env=self.git_auth_env())
+        repo.config_writer().set_value("user", "name", "entrata action").release()
+        repo.config_writer().set_value("user", "email", "actions@entrata.com").release()
         return repo
 
     @staticmethod
-    def get_major_minor_version(version):
-        parts = version.split('.')
-        return '.'.join(parts[:2])
+    def get_composer_data(repo_path: Path) -> dict[str, Any]:
+        composer_file = repo_path / "composer.json"
+        with composer_file.open(encoding="utf-8") as file:
+            composer_data = json.load(file)
+        if not isinstance(composer_data, dict):
+            raise ValueError("composer.json must contain a JSON object")
+        return composer_data
 
     @staticmethod
-    def get_php_version():
-        try:
-            result = subprocess.run(['php', '-v'], capture_output=True, text=True, check=True)
-            version_output = result.stdout
-            match = re.search(r'PHP\s+(\d+\.\d+\.\d+)', version_output)
-            if match:
-                return match.group(1)
-            else:
-                raise Exception("PHP version not found in output")
-        except subprocess.CalledProcessError as e:
-            print(f"Command failed: {e}")
-            raise
-
-    def checkout_or_create_branch(self, repo, branch_name):
-        print(f"Checking out or creating branch {branch_name} for {repo}...")
-        try:
-            repo.git.checkout(branch_name)
-        except GitCommandError:
-            repo.git.checkout('-b', branch_name)
-
-    def replace_packages(self, repo_path, pr_updates):
-        try:
-            composer_data = self.get_composer_data(repo_path)
-            required_packages = composer_data.get('require', {})
-            required_dev_packages = composer_data.get('require-dev', {})
-
-            for old_package, new_package in self.package_replace.items():
-                if old_package in required_packages:
-                    self.run_command(f"composer remove {old_package} --no-interaction", cwd=repo_path)
-                    self.run_command(f"composer require {new_package}", cwd=repo_path)
-                    print(f"Replaced {old_package} with {new_package} in require.")
-                    pr_updates += f"\n\nReplaced {old_package} with {new_package} in require."
-                elif old_package in required_dev_packages:
-                    self.run_command(f"composer remove --dev {old_package} --no-interaction", cwd=repo_path)
-                    self.run_command(f"composer require --dev {new_package}", cwd=repo_path)
-                    print(f"Replaced {old_package} with {new_package} in require-dev.")
-                    pr_updates += f"\n\nReplaced {old_package} with {new_package} in require-dev."
-                else:
-                    print(f"{old_package} not found in composer.json. Skipping replacement.")
-        except Exception as e:
-            print(f"Failed to replace packages: {e}")
-        return pr_updates
-
-    def update_packages_dependencies(self, repo_path):
-        try:
-            composer_data = self.get_composer_data(repo_path)
-            required_packages = composer_data.get('require', {})
-            required_dev_packages = composer_data.get('require-dev', {})
-
-            for package_name in required_packages.keys():
-                if package_name.lower() != "php":
-                    print(f'Updating {package_name} to the latest version...')
-                    try:
-                        self.run_command(f"composer require {package_name}", cwd=repo_path)
-                    except Exception as e:
-                        print(f"Failed to update {package_name}: {e}")
-
-            for package_name in required_dev_packages.keys():
-                print(f'Updating {package_name} (dev) to the latest version...')
-                try:
-                    self.run_command(f"composer require --dev {package_name}", cwd=repo_path)
-                except Exception as e:
-                    print(f"Failed to update {package_name} (dev): {e}")
-
-            self.run_command(['composer', 'update', '-W', '--with-all-dependencies'], cwd=repo_path)
-            print('All packages have been updated to their latest minor version versions.')
-        except Exception as e:
-            print(f"Failed: {e}")
-
-    def upgrade_php_version_in_composer(self, repo_path, pr_updates):
-        try:
-            composer_data = self.get_composer_data(repo_path)
-            php_version = self.get_major_minor_version(self.get_php_version())
-            composer_file = os.path.join(repo_path, 'composer.json')
-
-            if 'require' in composer_data and 'php' in composer_data['require']:
-                if composer_data['require']['php'] != f">={php_version}":
-                    composer_data['require']['php'] = f">={php_version}"
-                    pr_updates += "\n\nPHP version update to >=" + php_version
-                    with open(composer_file, 'w') as file:
-                        json.dump(composer_data, file, indent=4)
-        except Exception as e:
-            print(f"Failed to update packages: {e}")
-        return pr_updates
-
-    def update_packages_to_latest_major(self, repo_path, pr_updates):
-        try:
-            composer_data = self.get_composer_data(repo_path)
-            outdated_output = self.run_command("composer outdated --direct --format=json", cwd=repo_path)
-            outdated_packages = json.loads(outdated_output)
-            required_dev_packages = composer_data.get('require-dev', {})
-
-            if 'installed' in outdated_packages and outdated_packages['installed']:
-                print("Outdated packages detected. Updating to the latest versions...")
-                for package_info in outdated_packages['installed']:
-                    latest_version = self.get_major_minor_version(package_info['latest'])
-                    old_version = self.get_major_minor_version(package_info['version'])
-                    package_name = package_info['name']
-
-                    try:
-                        if package_name in required_dev_packages:
-                            self.run_command(f"composer require --dev {package_name}:^{latest_version} -W", cwd=repo_path)
-                            pr_updates += f"\n\n{package_name} updated from {old_version} to version {latest_version}"
-                        else:
-                            self.run_command(f"composer require {package_name}:^{latest_version} -W", cwd=repo_path)
-                            pr_updates += f"\n\n{package_name} updated from {old_version} to version {latest_version}"
-                        print(f"{package_name} updated to version {latest_version}")
-                    except Exception as e:
-                        pr_updates += f"\n\nFailed to update {package_name} from {old_version} to version {latest_version}: {str(e)}"
-                        print(f"Failed to update {package_name} to version {latest_version}: {e}")
-            else:
-                pr_updates += "\n\nNo outdated packages found."
-                print("No outdated packages found.")
-            return pr_updates
-        except Exception as e:
-            pr_updates += f"\n\nFailed to check and update packages: {str(e)}"
-            print(f"Failed to check and update packages: {e}")
-        print('All packages have been updated to their latest versions.')
-
-    def update_packages_to_latest(self, repo_path):
-        print(f"Updating packages to the latest versions for {repo_path}...")
-        self.run_command("composer install", cwd=repo_path)
-        pr_updates = "This PR updates Composer dependencies"
-        pr_updates = self.upgrade_php_version_in_composer(repo_path, pr_updates)
-        self.update_packages_dependencies(repo_path)
-        pr_updates = self.replace_packages(repo_path, pr_updates)
-        pr_updates = self.update_packages_to_latest_major(repo_path, pr_updates)
-        return pr_updates
+    def write_composer_data(repo_path: Path, composer_data: dict[str, Any]) -> None:
+        composer_file = repo_path / "composer.json"
+        with composer_file.open("w", encoding="utf-8") as file:
+            json.dump(composer_data, file, indent=4)
+            file.write("\n")
 
     @staticmethod
-    def has_changes(repo):
-        return bool(repo.git.status('--porcelain'))
+    def get_mapping(composer_data: dict[str, Any], key: str) -> dict[str, Any]:
+        value = composer_data.setdefault(key, {})
+        if not isinstance(value, dict):
+            raise ValueError(f"composer.json {key!r} must be an object")
+        return value
 
-    def commit_changes(self, repo):
-        print(f"Committing changes for {repo}...")
-        commit_message = 'auto upgrade Composer dependencies'
-        author = Actor(self.github_username, self.github_email)
+    def get_minor_updates(self, repo_path: Path) -> list[str]:
+        result = run_command(
+            ["composer", "outdated", "--direct", "--minor-only", "--format=json", "--no-interaction"],
+            cwd=repo_path,
+            allowed_returncodes=(0, 1),
+        )
+        try:
+            outdated = json.loads(result.stdout or "{}")
+        except json.JSONDecodeError as error:
+            raise RuntimeError(f"Composer outdated did not return JSON: {error}") from error
+
+        installed = outdated.get("installed", [])
+        if not isinstance(installed, list):
+            raise RuntimeError("Composer outdated JSON has an invalid installed list")
+        return [
+            package["name"]
+            for package in installed
+            if isinstance(package, dict) and isinstance(package.get("name"), str)
+        ]
+
+    def apply_composer_changes(self, repo_path: Path) -> tuple[list[str], set[str]]:
+        """Update PHP and test configuration without changing dependency constraints."""
+        composer_data = self.get_composer_data(repo_path)
+        required = self.get_mapping(composer_data, "require")
+        required_dev = self.get_mapping(composer_data, "require-dev")
+        changes: list[str] = []
+        update_targets: set[str] = set()
+
+        php_requirement = f">={self.config.target_php}"
+        if required.get("php") != php_requirement:
+            required["php"] = php_requirement
+            changes.append(f"Set the PHP requirement to `{php_requirement}`.")
+
+        config = self.get_mapping(composer_data, "config")
+        platform = self.get_mapping(config, "platform")
+        platform_php = f"{self.config.target_php}.0"
+        if platform.get("php") != platform_php:
+            platform["php"] = platform_php
+            changes.append(f"Set Composer platform PHP to `{platform_php}`.")
+
+        for old_package, new_package in PACKAGE_REPLACEMENTS.items():
+            found = old_package in required or old_package in required_dev
+            if not found:
+                continue
+            required.pop(old_package, None)
+            required_dev.pop(old_package, None)
+            if new_package not in required and new_package not in required_dev:
+                required_dev[new_package] = "^11.0"
+            update_targets.add(new_package)
+            changes.append(f"Replaced `{old_package}` with `{new_package}` in development dependencies.")
+
+        if "phpunit/phpunit" not in required and "phpunit/phpunit" not in required_dev:
+            required_dev["phpunit/phpunit"] = "^11.0"
+            update_targets.add("phpunit/phpunit")
+            changes.append("Added PHPUnit 11 as a development dependency.")
+
+        scripts = self.get_mapping(composer_data, "scripts")
+        if "test" not in scripts:
+            scripts["test"] = "@php vendor/bin/phpunit"
+            changes.append("Added the `composer test` script.")
+
+        if changes:
+            self.write_composer_data(repo_path, composer_data)
+
+        changes.extend(self.ensure_phpunit_scaffold(repo_path))
+        return changes, update_targets
+
+    @staticmethod
+    def ensure_phpunit_scaffold(repo_path: Path) -> list[str]:
+        changes: list[str] = []
+        phpunit_xml = repo_path / "phpunit.xml"
+        phpunit_xml_dist = repo_path / "phpunit.xml.dist"
+        has_config = phpunit_xml.exists() or phpunit_xml_dist.exists()
+        tests_dir = repo_path / "tests"
+        has_test_suite = has_config or tests_dir.is_dir()
+
+        if not has_config:
+            phpunit_xml.write_text(
+                """<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<phpunit xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"
+         xsi:noNamespaceSchemaLocation=\"https://schema.phpunit.de/11.0/phpunit.xsd\"
+         bootstrap=\"vendor/autoload.php\"
+         colors=\"true\"
+         failOnEmptyTestSuite=\"true\">
+    <testsuites>
+        <testsuite name=\"Application Test Suite\">
+            <directory>tests</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>
+""",
+                encoding="utf-8",
+            )
+            changes.append("Added `phpunit.xml`.")
+
+        if not has_test_suite:
+            tests_dir.mkdir(parents=True, exist_ok=True)
+            smoke_test = tests_dir / "SmokeTest.php"
+            if not smoke_test.exists():
+                smoke_test.write_text(
+                    """<?php
+
+declare(strict_types=1);
+
+use PHPUnit\\Framework\\TestCase;
+
+final class SmokeTest extends TestCase
+{
+    public function testPhpunitHarnessRuns(): void
+    {
+        self::assertTrue(true);
+    }
+}
+""",
+                    encoding="utf-8",
+                )
+                changes.append("Added a PHPUnit smoke test because no test suite was found.")
+        return changes
+
+    def update_dependencies(self, repo_path: Path, packages: Sequence[str]) -> CommandResult:
+        unique_packages = list(dict.fromkeys(packages))
+        if unique_packages:
+            return run_command(
+                [
+                    "composer",
+                    "update",
+                    *unique_packages,
+                    "--with-all-dependencies",
+                    "--minimal-changes",
+                    "--no-interaction",
+                    "--prefer-dist",
+                    "--no-progress",
+                ],
+                cwd=repo_path,
+            )
+        return run_command(
+            ["composer", "update", "--lock", "--no-interaction", "--no-progress"],
+            cwd=repo_path,
+        )
+
+    @staticmethod
+    def run_check(name: str, args: Sequence[str], repo_path: Path) -> CheckResult:
+        result = run_command(args, cwd=repo_path, allowed_returncodes=range(0, 256))
+        return CheckResult(name, result)
+
+    def verify_repository(self, repo_path: Path) -> list[CheckResult]:
+        return [
+            self.run_check(
+                "Composer validation",
+                ["composer", "validate", "--strict", "--no-interaction"],
+                repo_path,
+            ),
+            self.run_check(
+                "Composer audit",
+                ["composer", "audit", "--format=json", "--no-interaction"],
+                repo_path,
+            ),
+            self.run_check(
+                "Composer install",
+                ["composer", "install", "--no-interaction", "--prefer-dist", "--no-progress"],
+                repo_path,
+            ),
+            self.run_check("PHPUnit tests", ["composer", "test", "--no-interaction"], repo_path),
+        ]
+
+    def php_compatibility_diagnostic(self, repo_path: Path) -> str:
+        result = run_command(
+            ["composer", "why-not", "php", self.config.target_php, "--tree", "--no-interaction"],
+            cwd=repo_path,
+            allowed_returncodes=range(0, 256),
+        )
+        output = "\n".join(part for part in (result.stdout.strip(), result.stderr.strip()) if part)
+        if not output:
+            return "Composer did not report a specific PHP compatibility blocker."
+        return truncate(output)
+
+    @staticmethod
+    def has_changes(repo: Repo) -> bool:
+        return repo.is_dirty(untracked_files=True)
+
+    def checkout_upgrade_branch(self, repo: Repo) -> str:
+        origin = repo.remote("origin")
+        origin.fetch(env=self.git_auth_env())
+        base_branch = repo.active_branch.name
+        remote_branch_names = {reference.remote_head for reference in origin.refs}
+        if self.config.branch_name in remote_branch_names:
+            repo.git.checkout("-B", self.config.branch_name, f"origin/{self.config.branch_name}")
+        else:
+            repo.git.checkout("-b", self.config.branch_name)
+        return base_branch
+
+    def commit_changes(self, repo: Repo) -> None:
+        author = Actor("entrata action", "actions@entrata.com")
         repo.git.add(all=True)
-        repo.index.commit(commit_message, author=author)
+        repo.index.commit("auto upgrade Composer dependencies and PHP 8.3", author=author, committer=author)
 
-    @staticmethod
-    def push_branch(repo, branch_name):
-        print(f"Pushing branch {branch_name} for {repo}...")
-        origin = repo.remote(name='origin')
-        origin.push(branch_name)
+    def push_branch(self, repo: Repo) -> None:
+        repo.git.push(
+            "--set-upstream",
+            "origin",
+            f"{self.config.branch_name}:refs/heads/{self.config.branch_name}",
+            env=self.git_auth_env(),
+        )
 
-    def create_pull_request(self, repo, branch_name, base_branch, body):
+    def find_open_pull_request(self, repo_name: str) -> dict[str, Any] | None:
+        pull_requests = self.github_request(
+            "GET",
+            f"/repos/{self.config.github_org}/{repo_name}/pulls",
+            params={"state": "open", "head": f"{self.config.github_org}:{self.config.branch_name}"},
+        )
+        return pull_requests[0] if pull_requests else None
+
+    def set_pull_request_draft_state(self, pull_request: dict[str, Any], draft: bool) -> None:
+        if bool(pull_request.get("draft")) == draft:
+            return
+        mutation_name = "convertPullRequestToDraft" if draft else "markPullRequestReadyForReview"
+        query = (
+            "mutation($pullRequestId: ID!) { "
+            f"{mutation_name}(input: {{pullRequestId: $pullRequestId}}) {{ "
+            "pullRequest { id isDraft } } }"
+        )
+        self.github_graphql(query, {"pullRequestId": pull_request["node_id"]})
+
+    def create_or_update_pull_request(
+        self,
+        repo_name: str,
+        base_branch: str,
+        body: str,
+        draft: bool,
+    ) -> str:
+        existing = self.find_open_pull_request(repo_name)
+        if existing:
+            pull_request = self.github_request(
+                "PATCH",
+                f"/repos/{self.config.github_org}/{repo_name}/pulls/{existing['number']}",
+                json={"title": PR_TITLE, "body": body},
+            )
+        else:
+            pull_request = self.github_request(
+                "POST",
+                f"/repos/{self.config.github_org}/{repo_name}/pulls",
+                json={
+                    "title": PR_TITLE,
+                    "body": body,
+                    "head": self.config.branch_name,
+                    "base": base_branch,
+                    "draft": draft,
+                },
+            )
+        self.set_pull_request_draft_state(pull_request, draft)
+        return pull_request["html_url"]
+
+    def build_pr_body(self, outcome: RepositoryOutcome, php_diagnostic: str | None = None) -> str:
+        lines = [
+            "## AutoTunePackages result",
+            "",
+            f"- PHP target: `>= {self.config.target_php}` (Composer platform `{self.config.target_php}.0`)",
+            "- Direct dependency policy: minor and patch updates only; direct major upgrades are excluded.",
+            "",
+            "### Changes",
+        ]
+        if outcome.changes:
+            lines.extend(f"- {change}" for change in outcome.changes)
+        else:
+            lines.append("- No repository files changed.")
+        lines.extend(["", "### Validation"])
+        for check in outcome.checks:
+            status = "passed" if check.passed else f"failed (exit {check.result.returncode})"
+            lines.append(f"- {check.name}: **{status}**")
+        if outcome.errors or any(not check.passed for check in outcome.checks):
+            lines.extend(["", "### Issues"])
+            lines.extend(f"- {error}" for error in outcome.errors)
+            for check in outcome.checks:
+                if not check.passed:
+                    lines.extend(["", f"#### {check.name}", "", command_diagnostic(check.result)])
+            if php_diagnostic:
+                lines.extend(["", "#### PHP compatibility diagnostic", "", "```text", php_diagnostic, "```"])
+        if outcome.failed:
+            lines.extend(["", "This PR is a draft until every validation issue is resolved."])
+        return "\n".join(lines)
+
+    def process_repository(self, repo_name: str, work_dir: Path) -> RepositoryOutcome:
+        outcome = RepositoryOutcome(repo_name)
+        repo_path = work_dir / repo_name
+        repo: Repo | None = None
+        base_branch: str | None = None
+        php_diagnostic: str | None = None
+
         try:
-            print(f"Creating pull request for {repo}...")
-            title = '[AutoTunePackages] Auto Upgrade Composer Dependencies'
-            organization, repo_name = repo.remotes.origin.url.split('/')[-2:]
-            repo_name = repo_name.replace('.git', '')
-            url = f"https://api.github.com/repos/{organization}/{repo_name}/pulls"
-            headers = {
-                'Authorization': f'token {self.github_token}',
-                'Accept': 'application/vnd.github.v3+json'
-            }
-            data = {
-                'title': title,
-                'body': body,
-                'head': branch_name,
-                'base': base_branch
-            }
-            response = requests.post(url, json=data, headers=headers)
-            if response.status_code != 201:
-                print(f"Error creating pull request for {repo_name}: {response.text}")
-            response.raise_for_status()
-            pr = response.json()
-            print(f"Pull request created: {pr['html_url']}")
-        except Exception as e:
-            print(f"{e}")
+            repo = self.setup_repo(repo_name, repo_path)
+            base_branch = self.checkout_upgrade_branch(repo)
+            minor_updates = self.get_minor_updates(repo_path)
+            changes, extra_targets = self.apply_composer_changes(repo_path)
+            outcome.changes.extend(changes)
+            removed_packages = set(PACKAGE_REPLACEMENTS)
+            update_targets = [package for package in minor_updates if package not in removed_packages]
+            update_targets.extend(sorted(extra_targets))
 
-    def process_repos(self):        
-        for repo_name in self.repos:
-            repo_path = os.path.join(self.base_dir, repo_name)
             try:
-                repo = self.setup_repo(repo_name, repo_path)
-                base_branch = repo.active_branch.name
-                branch_name = 'AutoTunePackages_upgrade_packages'
-                self.checkout_or_create_branch(repo, branch_name)
-                pr_body = self.update_packages_to_latest(repo_path)
+                self.update_dependencies(repo_path, update_targets)
+            except CommandError as error:
+                outcome.errors.append(command_diagnostic(error.result))
 
-                if self.has_changes(repo):
-                    self.commit_changes(repo)
-                    self.push_branch(repo, branch_name)
-                    self.create_pull_request(repo, branch_name, base_branch, pr_body)
-            except Exception as e:
-                print(f"Error processing {repo}: {e}")
-            finally:
-                print(f"Cleaning up {repo_path}...")
-                if os.path.exists(repo_path):
-                    shutil.rmtree(repo_path)
+            outcome.checks.extend(self.verify_repository(repo_path))
+            if outcome.failed:
+                php_diagnostic = self.php_compatibility_diagnostic(repo_path)
+
+            if not self.has_changes(repo):
+                if outcome.failed:
+                    print(f"{repo_name}: checks failed, but there are no changes to publish.")
+                else:
+                    print(f"{repo_name}: already up to date.")
+                return outcome
+
+            if self.config.dry_run:
+                print(f"{repo_name}: dry run complete; no branch or pull request was changed.")
+                return outcome
+
+            self.commit_changes(repo)
+            self.push_branch(repo)
+            outcome.pushed = True
+            body = self.build_pr_body(outcome, php_diagnostic)
+            outcome.pr_url = self.create_or_update_pull_request(
+                repo_name,
+                base_branch,
+                body,
+                draft=outcome.failed,
+            )
+            print(f"{repo_name}: pull request updated: {outcome.pr_url}")
+        except (CommandError, GitCommandError, OSError, RuntimeError, ValueError) as error:
+            outcome.errors.append(str(error))
+            print(f"{repo_name}: {error}", file=sys.stderr)
+        finally:
+            if repo_path.exists():
+                shutil.rmtree(repo_path)
+        return outcome
+
+    def process_repos(self) -> list[RepositoryOutcome]:
+        repos = list(self.config.repos) or self.get_github_repos_with_prefix()
+        if not repos:
+            print("No repositories matched the requested selection.")
+            return []
+        outcomes: list[RepositoryOutcome] = []
+        with tempfile.TemporaryDirectory(prefix="auto-tune-packages-") as temporary_directory:
+            work_dir = Path(temporary_directory)
+            for repo_name in repos:
+                outcomes.append(self.process_repository(repo_name, work_dir))
+        return outcomes
+
+
+def parse_repos(value: str) -> tuple[str, ...]:
+    return tuple(repo.strip() for repo in value.split(",") if repo.strip())
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--github-org", default=DEFAULT_ORGANIZATION)
+    parser.add_argument("--repo-prefix", default=DEFAULT_PREFIX)
+    parser.add_argument("--target-php", default=DEFAULT_PHP_TARGET)
+    parser.add_argument("--branch", default=DEFAULT_BRANCH)
+    parser.add_argument("--repos", default="", help="Comma-separated repository names; defaults to all matching repositories.")
+    parser.add_argument("--dry-run", action="store_true", help="Run checks without pushing a branch or changing a pull request.")
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse_args(argv)
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        print("GITHUB_TOKEN must be set.", file=sys.stderr)
+        return 2
+    config = BotConfig(
+        github_token=token,
+        github_org=args.github_org,
+        repo_prefix=args.repo_prefix,
+        target_php=args.target_php,
+        branch_name=args.branch,
+        repos=parse_repos(args.repos),
+        dry_run=args.dry_run,
+    )
+    outcomes = PackageUpgrade(config).process_repos()
+    failures = [outcome for outcome in outcomes if outcome.failed]
+    print(f"Processed {len(outcomes)} repositories; {len(failures)} have validation or processing issues.")
+    return 1 if failures else 0
+
 
 if __name__ == "__main__":
-    GITHUB_TOKEN = sys.argv[1]
-    GITHUB_ORG = "entrata"
-    GITHUB_USERNAME = 'entrata action'
-    GITHUB_EMAIL = 'actions@entrata.com'
-    BASE_DIR = './PackageUpgrade'
-    PREFIX = "package-php-"
-    PACKAGE_REPLACE = {
-        "psi/unit-test": "phpunit/phpunit"
-    }
-    REPOS = [
-        #'package-php-queue'
-    ]
-
-    package_upgrade = PackageUpgrade(
-        GITHUB_TOKEN,
-        GITHUB_ORG,
-        GITHUB_USERNAME,
-        GITHUB_EMAIL,
-        BASE_DIR,
-        PREFIX,
-        PACKAGE_REPLACE,
-        REPOS
-    )
-
-    package_upgrade.process_repos()
+    raise SystemExit(main())
