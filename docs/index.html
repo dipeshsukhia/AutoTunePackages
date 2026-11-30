@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="AutoTunePackages: open-source Composer updates for GitHub repositories.">
+  <title>AutoTunePackages documentation</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.6 system-ui, sans-serif; background: #f6f8fa; color: #24292f; }
+    body { margin: 0; }
+    header { background: #0d1117; color: #fff; padding: 3rem max(1.5rem, calc((100vw - 960px)/2)); }
+    header h1 { font-size: clamp(2rem, 5vw, 3.5rem); line-height: 1.1; margin: 0 0 1rem; }
+    header p { max-width: 680px; font-size: 1.2rem; }
+    nav a { color: #9ecbff; margin-right: 1.5rem; }
+    main { max-width: 960px; margin: auto; padding: 2rem 1.5rem 5rem; }
+    section { background: #fff; border: 1px solid #d0d7de; border-radius: 12px; margin: 1.5rem 0; padding: 1.5rem 2rem; }
+    h2 { margin-top: 0; }
+    pre { overflow-x: auto; background: #f6f8fa; border: 1px solid #d0d7de; padding: 1rem; border-radius: 8px; }
+    code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; }
+    .card { border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; }
+    a { color: #0969da; }
+    footer { text-align: center; padding: 2rem; color: #57606a; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>AutoTunePackages</h1>
+  <p>Open-source, configurable Composer dependency updates for GitHub repositories. One reviewable pull request per repository.</p>
+  <nav><a href="#start">Get started</a><a href="#config">Configuration</a><a href="#app">GitHub App</a><a href="#privacy">Privacy</a><a href="https://github.com/dipeshsukhia/AutoTunePackages">Source code</a></nav>
+</header>
+<main>
+  <section id="start">
+    <h2>Get started</h2>
+    <div class="grid">
+      <div class="card"><h3>GitHub Action</h3><p>Add a scheduled workflow to your Composer repository. Your repository runs the updater with its own token.</p><a href="example-workflow.yml">Copy example workflow</a></div>
+      <div class="card"><h3>Command line</h3><p>Run updates locally or from automation against repositories you select.</p><a href="https://github.com/dipeshsukhia/AutoTunePackages#command-line">CLI guide</a></div>
+      <div class="card"><h3>Self-hosted App</h3><p>Register your own App and run the scheduler. Use a private scheduler repository for private targets.</p><a href="https://github.com/dipeshsukhia/AutoTunePackages/blob/main/docs/self-hosting.md">Self-hosting guide</a></div>
+    </div>
+    <p>The default updates direct minor and patch releases within existing Composer constraints. Repositories must commit both <code>composer.json</code> and <code>composer.lock</code>. It does not change PHP, add PHPUnit, or execute project test scripts.</p>
+  </section>
+  <section id="action">
+    <h2>Use the Action</h2>
+    <p>Save the example as <code>.github/workflows/autotune.yml</code> in a Composer repository. Give <code>GITHUB_TOKEN</code> contents and pull-request write permissions. The <code>@v1</code> tag is available after the first release; until then, pin a full commit SHA.</p>
+    <pre><code>- uses: dipeshsukhia/AutoTunePackages@v1
+  with:
+    github-token: ${{ secrets.GITHUB_TOKEN }}</code></pre>
+    <p>Optional inputs: <code>repository</code>, <code>target-php</code>, <code>setup-phpunit</code>, <code>run-tests</code>, and <code>dry-run</code>. Enable tests only for trusted repository code.</p>
+  </section>
+  <section id="config">
+    <h2>Repository configuration</h2>
+    <p>A self-hosted App works without a config file. To opt out, commit <code>.github/autotune.json</code> containing <code>{"enabled": false}</code>. To request a migration, use:</p>
+    <pre><code>{
+  "enabled": true,
+  "target_php": "8.3",
+  "setup_phpunit": true,
+  "package_replacements": {}
+}</code></pre>
+    <p>Replacement targets must already have a version constraint in <code>composer.json</code>. A failed Composer check creates a draft PR with diagnostics. A later successful run updates the same PR.</p>
+  </section>
+  <section id="app">
+    <h2>GitHub App and Marketplace</h2>
+    <p>AutoTunePackages does not operate a shared App. You can <a href="https://github.com/dipeshsukhia/AutoTunePackages/blob/main/docs/app-setup.md">register and host your own</a>. The scheduler runs weekly, skips archived repositories and repositories without a lock file, and uses short-lived installation tokens. Optional webhook code supports your own free Marketplace App listing.</p>
+    <p>Support: <a href="https://github.com/dipeshsukhia/AutoTunePackages/discussions">GitHub Discussions</a> or <a href="mailto:dipesh.sukhia@gmail.com">dipesh.sukhia@gmail.com</a>. Security reports: use the repository's private vulnerability reporting feature.</p>
+  </section>
+  <section id="privacy">
+    <h2>Privacy</h2>
+    <p>This repository does not operate a shared App or collect repository data from users. The Action, CLI, and App scheduler run in the user's own environment. A user who deploys the optional Marketplace webhook worker controls its Cloudflare KV data and retention.</p>
+    <p>Questions can be sent to <a href="mailto:dipesh.sukhia@gmail.com">dipesh.sukhia@gmail.com</a> or <a href="https://github.com/dipeshsukhia/AutoTunePackages/discussions">Discussions</a>.</p>
+  </section>
+</main>
+<footer>MIT licensed · Original Entrata copyright retained · <a href="https://github.com/dipeshsukhia/AutoTunePackages">GitHub</a></footer>
+</body>
+</html>

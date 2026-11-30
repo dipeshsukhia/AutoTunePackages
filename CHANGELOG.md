@@ -6,6 +6,24 @@ All notable changes to AutoTunePackages are documented in this file. Historical 
 
 ### Added
 
+- General-purpose Composer update engine for user and organization repositories.
+- Reusable GitHub Action, self-hosted App scheduler, optional webhook service, and GitHub Pages documentation.
+- Repository opt-out and optional PHP/PHPUnit migrations.
+
+### Changed
+
+- Minor and patch dependency updates are the default; PHP and PHPUnit changes now require explicit configuration.
+- Removed Entrata-specific repository, identity, credential, and workflow defaults from active code.
+- Composer operations disable plugins and scripts by default.
+
+### Removed
+
+- Removed Entrata-branded demo assets from the working tree.
+
+## Historical Entrata development
+
+### Added
+
 - PHP 8.3 migration for target repositories: the bot sets `require.php` to `>=8.3` and Composer platform PHP to `8.3.0`.
 - PHPUnit 11 bootstrap for repositories without PHPUnit, including `composer test`, `phpunit.xml`, and a smoke test when no suite exists.
 - Composer validation with `composer validate --strict`, `composer audit`, `composer install`, and `composer test`.

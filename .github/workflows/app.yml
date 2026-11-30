@@ -1,0 +1,34 @@
+name: AutoTunePackages App scheduler
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 1 * * SUN'
+permissions:
+  contents: read
+concurrency:
+  group: autotune-app-scheduler
+  cancel-in-progress: false
+jobs:
+  update:
+    if: vars.APP_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+      - run: python -m pip install -r requirements.txt
+      - name: Process installed repositories
+        env:
+          APP_ID: ${{ secrets.APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+          MARKETPLACE_STATUS_URL: ${{ vars.MARKETPLACE_STATUS_URL }}
+          MARKETPLACE_ADMIN_TOKEN: ${{ secrets.MARKETPLACE_ADMIN_TOKEN }}
+          REQUIRE_MARKETPLACE: ${{ vars.REQUIRE_MARKETPLACE }}
+          ALLOW_PRIVATE: ${{ vars.ALLOW_PRIVATE }}
+        run: python py-script/app_scheduler.py

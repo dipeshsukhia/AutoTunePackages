@@ -17,7 +17,7 @@ upgrade = importlib.import_module("package_upgrade")
 
 class PackageUpgradeTestCase(unittest.TestCase):
     def setUp(self):
-        self.config = upgrade.BotConfig(github_token="not-a-real-token", repos=("package-php-example",))
+        self.config = upgrade.BotConfig(github_token="not-a-real-token", github_owner="example", repos=("example/project",))
         self.bot = upgrade.PackageUpgrade(self.config)
 
     def write_composer(self, directory, composer_data):
@@ -48,14 +48,26 @@ class PackageUpgradeTestCase(unittest.TestCase):
         self.assertIn("--minor-only", command.call_args.args[0])
         self.assertIn("--direct", command.call_args.args[0])
 
+    def test_get_minor_updates_accepts_composer_list_output(self):
+        with mock.patch.object(
+            upgrade, "run_command",
+            return_value=upgrade.CommandResult(["composer", "outdated"], 0, '[{"name":"vendor/patch"}]', ""),
+        ):
+            self.assertEqual(["vendor/patch"], self.bot.get_minor_updates(Path("/tmp/project")))
+
     def test_apply_composer_changes_migrates_php_and_adds_phpunit_scaffold(self):
+        self.bot = upgrade.PackageUpgrade(upgrade.BotConfig(
+            github_token="not-a-real-token", github_owner="example",
+            target_php="8.3", setup_phpunit=True,
+            package_replacements={"psi/unit-test": "phpunit/phpunit"},
+        ))
         with tempfile.TemporaryDirectory() as temporary_directory:
             repo_path = Path(temporary_directory)
             self.write_composer(
                 repo_path,
                 {
                     "require": {"php": "^8.1", "vendor/runtime": "^2.4"},
-                    "require-dev": {"psi/unit-test": "^1.0"},
+                    "require-dev": {"psi/unit-test": "^1.0", "phpunit/phpunit": "^11.0"},
                 },
             )
 
@@ -72,6 +84,53 @@ class PackageUpgradeTestCase(unittest.TestCase):
             smoke_test = repo_path / "tests" / "SmokeTest.php"
             self.assertIn("testPhpunitHarnessRuns", smoke_test.read_text(encoding="utf-8"))
             self.assertTrue(any("PHP requirement" in change for change in changes))
+
+    def test_default_policy_does_not_change_php_or_test_setup(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo_path = Path(temporary_directory)
+            original = {"require": {"php": "^8.1", "vendor/runtime": "^2.4"}}
+            self.write_composer(repo_path, original)
+            changes, targets = self.bot.apply_composer_changes(repo_path)
+            self.assertEqual([], changes)
+            self.assertEqual(set(), targets)
+            self.assertEqual(original, json.loads((repo_path / "composer.json").read_text()))
+            self.assertFalse((repo_path / "phpunit.xml").exists())
+
+    def test_full_name_accepts_user_and_organization_repositories(self):
+        self.assertEqual("another/project", self.bot.full_name("another/project"))
+        self.assertEqual("example/project", self.bot.full_name("project"))
+        with self.assertRaises(ValueError):
+            self.bot.full_name("../project")
+
+    def test_repository_can_opt_out_before_any_composer_command(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            work_dir = Path(temporary_directory)
+            repo_path = work_dir / "example--project"
+            (repo_path / ".github").mkdir(parents=True)
+            (repo_path / ".github" / "autotune.json").write_text('{"enabled": false}')
+            with mock.patch.object(self.bot, "setup_repo"), mock.patch.object(self.bot, "checkout_upgrade_branch") as checkout:
+                outcome = self.bot.process_repository("example/project", work_dir)
+            self.assertFalse(outcome.failed)
+            checkout.assert_not_called()
+
+    def test_repository_without_lock_is_skipped(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            work_dir = Path(temporary_directory)
+            repo_path = work_dir / "example--project"
+            repo_path.mkdir()
+            self.write_composer(repo_path, {"require": {"php": "^8.3"}})
+            with mock.patch.object(self.bot, "setup_repo"), mock.patch.object(self.bot, "checkout_upgrade_branch") as checkout:
+                outcome = self.bot.process_repository("example/project", work_dir)
+            self.assertFalse(outcome.failed)
+            checkout.assert_not_called()
+
+    def test_invalid_php_target_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo_path = Path(temporary_directory)
+            self.write_composer(repo_path, {"require": {"php": "^8.1"}})
+            bot = upgrade.PackageUpgrade(upgrade.BotConfig(target_php="8.3.1"))
+            with self.assertRaisesRegex(ValueError, "major.minor"):
+                bot.apply_composer_changes(repo_path)
 
     def test_existing_tests_and_config_are_preserved(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -106,12 +165,26 @@ class PackageUpgradeTestCase(unittest.TestCase):
         self.assertEqual(["composer", "update", "vendor/a", "vendor/b"], args[:4])
         self.assertIn("--with-all-dependencies", args)
         self.assertIn("--minimal-changes", args)
+        self.assertIn("--no-scripts", args)
+        self.assertIn("--no-plugins", args)
         self.assertNotIn("require", args)
 
     def test_clone_url_does_not_expose_the_token(self):
-        clone_url = self.bot.clone_url("package-php-example")
-        self.assertEqual("https://github.com/entrata/package-php-example.git", clone_url)
+        clone_url = self.bot.clone_url("example/project")
+        self.assertEqual("https://github.com/example/project.git", clone_url)
         self.assertNotIn(self.config.github_token, clone_url)
+
+    def test_git_askpass_helper_does_not_store_the_token(self):
+        with self.bot.git_auth_env() as environment:
+            askpass_path = Path(environment["GIT_ASKPASS"])
+            helper_contents = askpass_path.read_text(encoding="utf-8")
+
+            self.assertTrue(askpass_path.exists())
+            self.assertEqual("0", environment["GIT_TERMINAL_PROMPT"])
+            self.assertIn('"$GITHUB_TOKEN"', helper_contents)
+            self.assertNotIn(self.config.github_token, helper_contents)
+
+        self.assertFalse(askpass_path.exists())
 
     def test_pull_request_state_uses_expected_graphql_mutations(self):
         pull_request = {"node_id": "PR_node", "draft": False}
@@ -126,7 +199,7 @@ class PackageUpgradeTestCase(unittest.TestCase):
 
     def test_failed_checks_are_reported_in_a_draft_pr_body(self):
         outcome = upgrade.RepositoryOutcome(
-            "package-php-example",
+            "example/project",
             changes=["Set the PHP requirement to `>=8.3`."],
             checks=[
                 upgrade.CheckResult(
@@ -149,7 +222,7 @@ class PackageUpgradeTestCase(unittest.TestCase):
             self.bot, "github_request", return_value=pull_request
         ) as request, mock.patch.object(self.bot, "set_pull_request_draft_state") as state:
             url = self.bot.create_or_update_pull_request(
-                "package-php-example", "main", "failure details", draft=True
+                "example/project", "main", "failure details", draft=True
             )
 
         self.assertEqual("https://example.test/pr/1", url)

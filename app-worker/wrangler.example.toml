@@ -1,0 +1,7 @@
+name = "autotune-packages-webhook"
+main = "index.js"
+compatibility_date = "2026-11-30"
+
+[[kv_namespaces]]
+binding = "MARKETPLACE_STATE"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
