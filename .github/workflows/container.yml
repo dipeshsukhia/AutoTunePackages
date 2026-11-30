@@ -32,7 +32,6 @@ jobs:
           images: ghcr.io/dipeshsukhia/autotunepackages
           tags: |
             type=ref,event=tag
-            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
             type=raw,value=edge,enable=${{ github.event_name == 'workflow_dispatch' }}
             type=raw,value=test,enable=${{ github.event_name == 'pull_request' }}
       - uses: docker/build-push-action@v6

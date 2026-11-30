@@ -35,7 +35,7 @@ Set the Action's `php-version` input when your project needs a runtime other tha
 
 ## Container package
 
-The container image is published as `ghcr.io/dipeshsukhia/autotunepackages`. Run a dry run with a token already set in your shell:
+The [public container package](https://github.com/dipeshsukhia/AutoTunePackages/pkgs/container/autotunepackages) is published as `ghcr.io/dipeshsukhia/autotunepackages`. Run a dry run with a token already set in your shell:
 
 ```bash
 docker run --rm -e GITHUB_TOKEN ghcr.io/dipeshsukhia/autotunepackages:latest --repos owner/repository --dry-run
