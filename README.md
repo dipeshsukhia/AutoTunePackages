@@ -30,7 +30,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-The `@v1` reference becomes usable after the first release is tagged. Until then, use a full commit SHA from this repository.
+The `@v1` reference becomes usable after the first release is tagged. Until then, use a full commit SHA from this repository. Set the Action's `php-version` input when your project needs a runtime other than 8.3; this does not change the project's PHP constraint.
 
 ## Command line
 

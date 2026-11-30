@@ -15,6 +15,10 @@ inputs:
     description: Optional PHP version migration target, such as 8.3
     required: false
     default: ''
+  php-version:
+    description: PHP runtime used for Composer; choose a version compatible with your project
+    required: false
+    default: '8.3'
   setup-phpunit:
     description: Add PHPUnit scaffolding when missing
     required: false
@@ -35,7 +39,7 @@ runs:
         python-version: '3.11'
     - uses: shivammathur/setup-php@v2
       with:
-        php-version: '8.3'
+        php-version: ${{ inputs.php-version }}
         tools: composer:v2
     - name: Install AutoTunePackages dependencies
       shell: bash
