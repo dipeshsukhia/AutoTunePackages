@@ -22,14 +22,14 @@ All notable changes to AutoTunePackages are documented in this file. Historical 
 ### Changed
 
 - Minor and patch dependency updates are the default; PHP and PHPUnit changes now require explicit configuration.
-- Removed Entrata-specific repository, identity, credential, and workflow defaults from active code.
+- Removed organization-specific repository, identity, credential, and workflow defaults from active code.
 - Composer operations disable plugins and scripts by default.
 
 ### Removed
 
-- Removed Entrata-branded demo assets from the working tree.
+- Removed old branded demo assets from the working tree.
 
-## Historical Entrata development
+## Early development
 
 ### Added
 
