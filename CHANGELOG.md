@@ -4,6 +4,15 @@ All notable changes to AutoTunePackages are documented in this file. Historical 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-30
+
+### Added
+
+- A runnable GitHub Container Registry image with PHP 8.3, Composer 2, and the AutoTunePackages CLI.
+- Automated container publishing for version tags.
+
+## [1.0.0] - 2026-11-30
+
 ### Added
 
 - General-purpose Composer update engine for user and organization repositories.
