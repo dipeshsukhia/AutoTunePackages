@@ -8,7 +8,7 @@ AutoTunePackages opens one pull request per repository for direct Composer depen
 - **Command line:** run the updater locally or from your own automation against selected repositories.
 - **Self-hosted GitHub App:** register your own App and run the [App scheduler](py-script/app_scheduler.py) in your own repository. Install it on repositories you control; `.github/autotune.json` with `{"enabled": false}` opts a repository out. This option can process private repositories when run from a private workflow.
 
-[Documentation](docs/) · [Issues](https://github.com/dipeshsukhia/AutoTunePackages/issues) · Support: dipesh.sukhia@gmail.com
+[Documentation](https://dipeshsukhia.github.io/AutoTunePackages/) · [Issues](https://github.com/dipeshsukhia/AutoTunePackages/issues) · [Discussions](https://github.com/dipeshsukhia/AutoTunePackages/discussions) · Support: dipesh.sukhia@gmail.com
 
 ## Quick start: Action
 
