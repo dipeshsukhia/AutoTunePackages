@@ -75,4 +75,4 @@ AutoTunePackages uses a stable `autotune/composer-updates` branch and updates an
 
 There is no centrally hosted AutoTunePackages App. Users who want App installation create and operate their own instance using the [self-hosting guide](docs/self-hosting.md). The optional [webhook worker](app-worker/index.js) supports a user-operated Marketplace listing.
 
-The project is MIT licensed. The original Entrata copyright notice is retained in [LICENSE](LICENSE). See [SECURITY.md](SECURITY.md) for reporting security issues.
+AutoTunePackages is published and maintained by Dipesh Sukhia under the [MIT license](LICENSE). See [SECURITY.md](SECURITY.md) for reporting security issues.
