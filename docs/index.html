@@ -34,6 +34,7 @@
     <h2>Get started</h2>
     <div class="grid">
       <div class="card"><h3>GitHub Action</h3><p>Add a scheduled workflow to your Composer repository. Your repository runs the updater with its own token.</p><a href="example-workflow.yml">Copy example workflow</a></div>
+      <div class="card"><h3>Container package</h3><p>Run the CLI with PHP 8.3 and Composer included.</p><a href="https://github.com/dipeshsukhia?tab=packages">View GitHub Packages</a></div>
       <div class="card"><h3>Command line</h3><p>Run updates locally or from automation against repositories you select.</p><a href="https://github.com/dipeshsukhia/AutoTunePackages#command-line">CLI guide</a></div>
       <div class="card"><h3>Self-hosted App</h3><p>Register your own App and run the scheduler. Use a private scheduler repository for private targets.</p><a href="https://github.com/dipeshsukhia/AutoTunePackages/blob/main/docs/self-hosting.md">Self-hosting guide</a></div>
     </div>
@@ -46,6 +47,11 @@
   with:
     github-token: ${{ secrets.GITHUB_TOKEN }}</code></pre>
     <p>Optional inputs: <code>repository</code>, <code>php-version</code> (runner version), <code>target-php</code> (explicit migration), <code>setup-phpunit</code>, <code>run-tests</code>, and <code>dry-run</code>. Enable tests only for trusted repository code.</p>
+  </section>
+  <section id="container">
+    <h2>Run the container</h2>
+    <p>The GitHub Container Registry image is <code>ghcr.io/dipeshsukhia/autotunepackages</code>. It uses PHP 8.3. Pass a GitHub token through the environment and start with a dry run:</p>
+    <pre><code>docker run --rm -e GITHUB_TOKEN ghcr.io/dipeshsukhia/autotunepackages:latest --repos owner/repository --dry-run</code></pre>
   </section>
   <section id="config">
     <h2>Repository configuration</h2>

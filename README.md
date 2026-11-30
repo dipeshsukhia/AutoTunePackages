@@ -5,6 +5,7 @@ AutoTunePackages opens one pull request per repository for direct Composer depen
 ## Choose how to run it
 
 - **GitHub Action:** add the [example workflow](docs/example-workflow.yml) to a Composer repository. Give its `GITHUB_TOKEN` `contents: write` and `pull-requests: write` permissions. This is the easiest self-run option.
+- **Container package:** run the CLI from the published [GitHub Container Registry package](https://github.com/dipeshsukhia?tab=packages), with PHP 8.3 and Composer included.
 - **Command line:** run the updater locally or from your own automation against selected repositories.
 - **Self-hosted GitHub App:** register your own App and run the [App scheduler](py-script/app_scheduler.py) in your own repository. Install it on repositories you control; `.github/autotune.json` with `{"enabled": false}` opts a repository out. This option can process private repositories when run from a private workflow.
 
@@ -30,7 +31,17 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-The `@v1` reference becomes usable after the first release is tagged. Until then, use a full commit SHA from this repository. Set the Action's `php-version` input when your project needs a runtime other than 8.3; this does not change the project's PHP constraint.
+Set the Action's `php-version` input when your project needs a runtime other than 8.3; this does not change the project's PHP constraint.
+
+## Container package
+
+The container image is published as `ghcr.io/dipeshsukhia/autotunepackages`. Run a dry run with a token already set in your shell:
+
+```bash
+docker run --rm -e GITHUB_TOKEN ghcr.io/dipeshsukhia/autotunepackages:latest --repos owner/repository --dry-run
+```
+
+Remove `--dry-run` to publish an upgrade PR. The image runs PHP 8.3; use the Action with its `php-version` input for projects needing a different PHP runtime. GitHub Container Registry packages are separate from the GitHub Action Marketplace listing.
 
 ## Command line
 
